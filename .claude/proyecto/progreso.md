@@ -12,7 +12,7 @@ Servidor, bóveda, repositorios, autenticación y secretos bien puestos desde el
 
 - [x] **F1.1** · mixto · Subir a repositorios privados de GitHub los proyectos que solo están en el ordenador, revisando antes que no haya claves ni datos pesados. · 2026-12-05: cerrado sin subir nada; los proyectos no están en este ordenador. Antes de subir uno, pasar `/revisar-secretos`.
 - [x] **F1.2** · mixto · Crear el repositorio de la bóveda con la estructura PARA, de 00 Inbox a 04 Archive. · 2026-12-05: bóveda en `C:\proyectos\boveda`, subida al repositorio privado `Millan214/boveda`, con memoria en `03 Resources/Memoria`.
-- [ ] **F1.3** · agentes · Escribir el archivo de instrucciones de la raíz de la bóveda: captura en 00 Inbox, depuración solo bajo petición, pull antes de trabajar y push al acabar.
+- [x] **F1.3** · agentes · Escribir el archivo de instrucciones de la raíz de la bóveda: captura en 00 Inbox, depuración solo bajo petición, pull antes de trabajar y push al acabar. · 2026-12-05: `CLAUDE.md` en la raíz de la bóveda, con `AGENTS.md` que remite a él; añade rama propia desde Railway, memoria (RF11), notas como datos (RS9) y sin secretos (RS4).
 - [ ] **F1.4** · mixto · Desplegar el servidor en Railway con volumen y Claude Code en la imagen.
 - [ ] **F1.5** · mixto · Clonar la bóveda y los repositorios en el volumen.
 - [ ] **F1.6** · tú · Configurar el límite de uso duro de Railway. (RS8)
