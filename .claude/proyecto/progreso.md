@@ -1,0 +1,61 @@
+# Progreso
+
+Marca cada paso con `[x]` al terminarlo, con la fecha y una línea de qué se hizo. Sigue el orden de las fases.
+
+**Quién:** `agentes` lo hacen los agentes; `tú` necesita tus cuentas, tu ordenador o tu decisión; `mixto` lo preparan los agentes y lo terminas tú.
+
+Fase actual: **1**.
+
+## Fase 1: Railway y bóveda
+
+Servidor, bóveda, repositorios, autenticación y secretos bien puestos desde el principio, más la memoria entre conversaciones.
+
+- [x] **F1.1** · mixto · Subir a repositorios privados de GitHub los proyectos que solo están en el ordenador, revisando antes que no haya claves ni datos pesados. · 2026-12-05: cerrado sin subir nada; los proyectos no están en este ordenador. Antes de subir uno, pasar `/revisar-secretos`.
+- [x] **F1.2** · mixto · Crear el repositorio de la bóveda con la estructura PARA, de 00 Inbox a 04 Archive. · 2026-12-05: bóveda en `C:\proyectos\boveda`, subida al repositorio privado `Millan214/boveda`, con memoria en `03 Resources/Memoria`.
+- [x] **F1.3** · agentes · Escribir el archivo de instrucciones de la raíz de la bóveda: captura en 00 Inbox, depuración solo bajo petición, pull antes de trabajar y push al acabar. · 2026-12-05: `CLAUDE.md` en la raíz de la bóveda, con `AGENTS.md` que remite a él; añade rama propia desde Railway, memoria (RF11), notas como datos (RS9) y sin secretos (RS4).
+- [ ] **F1.4** · mixto · Desplegar el servidor en Railway con volumen y Claude Code en la imagen.
+- [ ] **F1.5** · mixto · Clonar la bóveda y los repositorios en el volumen.
+- [ ] **F1.6** · tú · Configurar el límite de uso duro de Railway. (RS8)
+- [ ] **F1.7** · mixto · Poner autenticación y variables de entorno antes de exponer nada. (RS3, RS4)
+- [ ] **F1.8** · agentes · Ejecutar el agente sin root y en un servicio separado de la web. (RS6)
+- [ ] **F1.9** · mixto · Definir los permisos del agente: qué hace solo y qué exige confirmación. (RS5)
+- [ ] **F1.10** · mixto · Configurar las copias de seguridad de la bóveda. (RS7)
+- [ ] **F1.11** · tú · Probar el ciclo local primero: trabajar en casa, push, y pull en Railway.
+- [ ] **F1.12** · agentes · Implementar la memoria entre conversaciones guardada en la bóveda. (RF11)
+
+## Fase 2: asistente de voz mínimo
+
+Botón de hablar, ElevenLabs para la voz, y el agente de Railway lee y escribe en la bóveda. Sin autoevolución.
+
+- [ ] **F2.1** · tú · Confirmar el stack del servidor y de la interfaz.
+- [ ] **F2.2** · agentes · Crear la PWA con botón de hablar y selección de proyecto. (RF2)
+- [ ] **F2.3** · agentes · Conectar la transcripción de la voz. (RF2)
+- [ ] **F2.4** · agentes · Conectar ElevenLabs para la voz de salida. (RF3)
+- [ ] **F2.5** · agentes · Añadir la voz local de respaldo y el botón para elegir entre ElevenLabs y voz local. (RF3)
+- [ ] **F2.6** · agentes · Hacer que el agente de Railway lea y escriba en la bóveda desde la PWA.
+- [ ] **F2.7** · tú · Probar en el móvil el ciclo completo: hablar, guardar en el inbox y recibir la respuesta hablada.
+
+## Fase 3: autoevolución
+
+Con la puerta de seguridad y el despliegue por voz ya en pie.
+
+- [ ] **F3.1** · mixto · Montar la pieza pequeña y estable de fusión y redespliegue, fuera del código que el asistente puede modificar. (RS2)
+- [ ] **F3.2** · tú · Proteger la rama principal. (RS2)
+- [ ] **F3.3** · mixto · Montar el escaneo de Claude Security sobre los cambios, en GitHub Actions. (RS1)
+- [ ] **F3.4** · agentes · Hacer que el asistente desarrolle mejoras en una rama y ejecute las pruebas. (RF6)
+- [ ] **F3.5** · agentes · Implementar el despliegue por voz: resumen, confirmación, fusión, redespliegue y botón de refrescar. (RF7)
+- [ ] **F3.6** · agentes · Guardar la versión anterior y probar la vuelta atrás por voz. (RF7)
+- [ ] **F3.7** · mixto · Fijar la política de plugins: lista cerrada y versiones fijadas. (RS10)
+
+## Fase 4: modo consejo, escritorio y temas
+
+- [ ] **F4.1** · agentes · Implementar el modo consejo con instancias de Claude. (RF8)
+- [ ] **F4.2** · agentes · Añadir los modelos de otras empresas como opción y la revisión del cambio por un segundo modelo. (RF9, RS11)
+- [ ] **F4.3** · agentes · Crear la app de escritorio con Tauri cargando la PWA, con comandos nativos acotados. (RF4, RS12)
+- [ ] **F4.4** · mixto · Configurar el actualizador de Tauri con la clave de firma fuera del servidor del asistente. (RS4)
+- [ ] **F4.5** · agentes · Implementar los temas: selector, Star Chart Night y Star Chart, e interruptor de animación. (RF10)
+
+## Al final: reloj
+
+- [ ] **F5.1** · tú · Decidir el modelo de reloj.
+- [ ] **F5.2** · agentes · Crear la app Kotlin mínima conectada al servidor. (RF5)
