@@ -23,6 +23,17 @@ if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && [ -z "${ANTHROPIC_API_KEY:-}" ]; the
   exit 64
 fi
 
+for credencial in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY; do
+  eval "valor=\${$credencial:-}"
+  case "$valor" in
+    *[[:space:]\"\']*)
+      echo "error: $credencial tiene espacios, saltos de línea o comillas; vuelve a pegarla en una sola línea, sin comillas" >&2
+      exit 64
+      ;;
+  esac
+done
+unset valor
+
 if [ "$(id -u)" = "0" ]; then
   mkdir -p "$CLAUDE_CONFIG_DIR"
   find /datos -xdev ! -user agente -exec chown -h agente:agente {} +
