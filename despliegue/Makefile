@@ -1,0 +1,11 @@
+SHELLCHECK := koalaman/shellcheck:v0.10.0@sha256:2097951f02e735b613f4a34de20c40f937a6c8f18ecb170612c88c34517221fb
+HADOLINT := hadolint/hadolint:v2.12.0@sha256:30a8fd2e785ab6176eed53f74769e04f125afb2f74a6c52aef7d463583b6d45e
+
+.PHONY: test lint
+
+test:
+	sh agente/tests/prueba-contenedor.sh
+
+lint:
+	docker run --rm -v "$(CURDIR)/agente:/mnt" -w /mnt $(SHELLCHECK) entrypoint.sh tests/prueba-contenedor.sh
+	docker run --rm -i $(HADOLINT) hadolint --ignore DL3008 - < agente/Dockerfile
