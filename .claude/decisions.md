@@ -18,11 +18,11 @@ Cada decisión con su fecha y su porqué. Las de diseño importantes pasan antes
 - **2026-12-05. La rama principal es `master`.** Es la que ya existe en el remoto. Si se renombra a `main`, hay que cambiarlo en el agente `git-flow`.
 - **2026-12-05. Las piezas que vigilan a Giskard piden confirmación al editarse.** `.github/`, `.claude/settings.json` y `.claude/hooks/` están en `ask` en los permisos: en Railway, sin nadie delante, quedan bloqueadas. Es una barrera más, no sustituye a RS2.
 - **2026-12-05. Agentes de ECC y skills propias en lugar del flujo anterior.** `planner`, `architect`, `code-reviewer` y `security-reviewer` de everything-claude-code, solo cuando se piden por nombre, más las skills de `.claude/skills/`. El flujo anterior (planificador, programador, `controlador-versiones`…) está en `C:\proyectos\trantor-respaldo-claude\`; las menciones a esos agentes en esta lista son históricas.
+- **2026-12-05. Claude Code en Railway se autentica con el token de suscripción y una clave de API de respaldo.** `CLAUDE_CODE_OAUTH_TOKEN` de `claude setup-token` no tiene coste extra y, si se filtra, no genera factura; la clave de API, en un workspace aparte con límite bajo y guardada fuera de Railway, solo se activa a mano si se agotan los límites. Condiciones: el servidor llama al CLI sin modificar, nunca al Agent SDK con el token; el arranque se niega a seguir si están las dos variables; el token se rota cada 6 meses con alerta antes de caducar; la vuelta atrás de RF7 no depende del modelo; RF8 y RF6 tienen tope de instancias y turnos. Se revisa si Anthropic cambia las condiciones de uso. Remote Control no sirve con este token. Análisis en `docs/decisiones/2026-12-05-autenticacion-claude-code-railway.md`.
 
 ## Pendientes
 
 - **Servidor e interfaz.** ¿FastAPI con WebSockets? ¿Next.js o React? (F2.1)
-- **Claude Code en Railway.** ¿Inicia sesión con tu cuenta o con clave de API? ¿Cómo cuenta el consumo? Remote Control (https://code.claude.com/docs/en/remote-control) serviría de apoyo temporal, sin voz y sin comprobar en Railway.
 - **Voz.** ¿Dónde corre la transcripción (propuesta: Whisper local)? ¿Qué motor local respalda a ElevenLabs (propuesta: Piper)?
 - **Dónde vive la pieza de fusión y redespliegue (RS2).** Propuesta: un repositorio aparte que Giskard no pueda modificar.
 - **App de escritorio.** Diseño más allá de que Tauri cargue la PWA.
