@@ -22,6 +22,7 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 - Repositorio privado de GitHub, aparte de este. Railway guarda su copia maestra en un volumen y cada dispositivo trabaja sobre su copia.
 - Estructura PARA con prefijos: `00 Inbox`, `01 Projects`, `02 Areas`, `03 Resources`, `04 Archive`.
 - En su raíz, un archivo de instrucciones (AGENTS.md o CLAUDE.md) le dice al agente que guarde todo primero en `00 Inbox` y que lo depure solo cuando se le pida.
+- La memoria entre conversaciones (RF11) vive en `03 Resources/Memoria`.
 - **Regla fija:** pull antes de trabajar, push al acabar.
 
 ## Local primero
