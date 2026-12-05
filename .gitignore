@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+.claude/logs/
+.claude/settings.local.json
+__pycache__/
+.venv/
+node_modules/
+target/
+dist/
