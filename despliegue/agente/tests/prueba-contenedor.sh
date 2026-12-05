@@ -56,6 +56,18 @@ else
   suspender "una clave de API vacía llega al proceso"
 fi
 
+for credencial in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY; do
+  for malo in "zqxw zqxw" '"zqxw"' "$(printf 'zqxw\tzqxw')" "$(printf 'zqxw\nzqxw')"; do
+    salida="$(docker run --rm -e "$credencial=$malo" "$IMAGEN" true 2>&1)"
+    codigo=$?
+    if [ "$codigo" -ne 0 ] && echo "$salida" | grep -q "$credencial" && ! echo "$salida" | grep -q zqxw; then
+      aprobar "se niega a arrancar con $credencial mal pegada y no enseña su valor"
+    else
+      suspender "$credencial mal pegada: código $codigo, salida: $salida"
+    fi
+  done
+done
+
 for variable in ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY; do
   salida="$(docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e "$variable=valor-falso" "$IMAGEN" true 2>&1)"
   codigo=$?
