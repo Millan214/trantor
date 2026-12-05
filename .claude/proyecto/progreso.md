@@ -15,7 +15,7 @@ Servidor, bóveda, repositorios, autenticación y secretos bien puestos desde el
 - [x] **F1.3** · agentes · Escribir el archivo de instrucciones de la raíz de la bóveda: captura en 00 Inbox, depuración solo bajo petición, pull antes de trabajar y push al acabar. · 2026-12-05: `CLAUDE.md` en la raíz de la bóveda, con `AGENTS.md` que remite a él; añade rama propia desde Railway, memoria (RF11), notas como datos (RS9) y sin secretos (RS4).
 - [ ] **F1.4** · mixto · Desplegar el servidor en Railway con volumen y Claude Code en la imagen.
 - [ ] **F1.5** · mixto · Clonar la bóveda y los repositorios en el volumen.
-- [ ] **F1.6** · tú · Configurar el límite de uso duro de Railway. (RS8)
+- [x] **F1.6** · tú · Configurar el límite de uso duro de Railway. (RS8) · 2026-12-06: límite duro puesto en Workspace Settings → Usage antes de dejar el agente encendido.
 - [ ] **F1.7** · mixto · Poner autenticación y variables de entorno antes de exponer nada. (RS3, RS4)
 - [ ] **F1.8** · agentes · Ejecutar el agente sin root y en un servicio separado de la web. (RS6)
 - [ ] **F1.9** · mixto · Definir los permisos del agente: qué hace solo y qué exige confirmación. (RS5)
