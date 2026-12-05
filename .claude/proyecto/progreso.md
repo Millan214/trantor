@@ -11,7 +11,7 @@ Fase actual: **1**.
 Servidor, bóveda, repositorios, autenticación y secretos bien puestos desde el principio, más la memoria entre conversaciones.
 
 - [x] **F1.1** · mixto · Subir a repositorios privados de GitHub los proyectos que solo están en el ordenador, revisando antes que no haya claves ni datos pesados. · 2026-12-05: cerrado sin subir nada; los proyectos no están en este ordenador. Antes de subir uno, pasar `/revisar-secretos`.
-- [ ] **F1.2** · mixto · Crear el repositorio de la bóveda con la estructura PARA, de 00 Inbox a 04 Archive.
+- [x] **F1.2** · mixto · Crear el repositorio de la bóveda con la estructura PARA, de 00 Inbox a 04 Archive. · 2026-12-05: bóveda en `C:\proyectos\boveda`, subida al repositorio privado `Millan214/boveda`, con memoria en `03 Resources/Memoria`.
 - [ ] **F1.3** · agentes · Escribir el archivo de instrucciones de la raíz de la bóveda: captura en 00 Inbox, depuración solo bajo petición, pull antes de trabajar y push al acabar.
 - [ ] **F1.4** · mixto · Desplegar el servidor en Railway con volumen y Claude Code en la imagen.
 - [ ] **F1.5** · mixto · Clonar la bóveda y los repositorios en el volumen.
