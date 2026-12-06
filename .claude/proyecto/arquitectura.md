@@ -72,10 +72,10 @@ Es la frontera entre el servicio web y el del agente (RS6). El código está en 
 - Escucha en `[::]:8090`, en el puerto fijo y no en `PORT`. Solo se llega por la red privada: `http://<servicio>.railway.internal:8090`. No tiene dominio público, y el servicio del agente no entra nunca en la tailnet.
 - Desde F1.13, cada petición va firmada por el servicio web con Ed25519 (decisión del 2026-12-06, «Firma en lugar de secreto compartido»):
   - **Cabeceras.** `X-Trantor-Fecha` lleva milisegundos Unix, `X-Trantor-Nonce` 16 bytes aleatorios en base64url y `X-Trantor-Firma` 64 bytes en base64url.
-  - **Qué se firma.** La cadena `trantor-v1`, el método, la ruta con su consulta tal cual llega, la fecha, el nonce y el sha256 del cuerpo en hexadecimal, separados por saltos de línea. Está en `servidor/agente/src/firma.ts`, que también usará la web.
-  - **Clave pública.** El servidor solo guarda `CLAVE_PUBLICA_WEB`: 43 caracteres base64url, no es secreta. Se niega a arrancar si falta, si no es una clave Ed25519, si sigue puesta `SECRETO_AGENTE` o si aparece `CLAVE_PRIVADA_WEB`.
+  - **Qué se firma.** La cadena `trantor-v1`, la audiencia (`agente`, para que una firma no sirva contra otro servicio con la misma clave), el método, la ruta con su consulta tal cual llega, la fecha, el nonce y el sha256 del cuerpo en hexadecimal, separados por saltos de línea. Está en `servidor/agente/src/firma.ts`, que también usará la web.
+  - **Clave pública.** El servidor solo guarda `CLAVE_PUBLICA_WEB`: 43 caracteres base64url, no es secreta. Se niega a arrancar si falta, si no es una clave Ed25519 canónica, si es un punto de orden pequeño, si sigue puesta `SECRETO_AGENTE` o si aparece `CLAVE_PRIVADA_WEB`.
   - **Clave privada.** Solo la tiene el servicio web (F2.2). Se genera con `node dist/src/herramientas/generar-claves.js <archivo>`, que la guarda en un PEM 0600 fuera del repositorio (`*.pem` está en `.gitignore`) e imprime solo la pública.
-  - **Ventana.** Se aceptan firmas con la hora a menos de 30 s del reloj del servidor. Cada nonce se recuerda mientras dura su ventana, en una caché de 10 000 como mucho. Si se llena, responde 503 en lugar de olvidar nonces.
+  - **Ventana.** Se aceptan firmas con la hora a menos de 30 s del reloj del servidor y posterior a su arranque, para que tras un reinicio no se pueda repetir una petición antigua. Hay una sola réplica: con más, la caché de nonces tendría que compartirse. Cada nonce se recuerda mientras dura su ventana, en una caché de 10 000 como mucho. Si se llena, responde 503 en lugar de olvidar nonces.
 - Respuestas:
   - 401 sin firma válida, con la hora fuera de la ventana o con un nonce repetido, sin decir si la ruta existe;
   - 413 si el cuerpo pasa de 64 KiB, o si `/salud` trae cuerpo;

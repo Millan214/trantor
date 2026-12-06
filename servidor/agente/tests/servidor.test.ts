@@ -10,7 +10,8 @@ import { CABECERA_FECHA, CABECERA_FIRMA, CABECERA_NONCE, firmarPeticion } from "
 const { privateKey: privada, publicKey: publica } = generateKeyPairSync("ed25519");
 const TOPE_NONCES = 5;
 const LIMITE_CUERPO = 1024;
-let ahora = Date.now();
+const arranque = Date.now();
+let ahora = arranque;
 let servidor: Server;
 let puerto: number;
 
@@ -102,6 +103,21 @@ test("fuera de la ventana de 30 segundos responde 401", async () => {
   assert.equal(antigua.codigo, 401);
   assert.equal(futura.codigo, 401);
   assert.equal(justa.codigo, 204);
+});
+
+test("una petición firmada antes de arrancar el servidor responde 401", async () => {
+  const anterior = firmarPeticion(privada, { metodo: "GET", ruta: "/salud", fecha: arranque - 1 });
+  const recien = crearServidor({ clavePublica: publica, ahora: () => arranque + 1_000 });
+  await new Promise<void>((resolver) => recien.listen(0, "127.0.0.1", resolver));
+  const puertoOriginal = puerto;
+  puerto = (recien.address() as AddressInfo).port;
+  try {
+    assert.equal((await pedir("GET", "/salud", anterior)).codigo, 401);
+  } finally {
+    puerto = puertoOriginal;
+    recien.closeAllConnections();
+    await new Promise<void>((resolver) => recien.close(() => resolver()));
+  }
 });
 
 test("repetir una petición firmada responde 401", async () => {

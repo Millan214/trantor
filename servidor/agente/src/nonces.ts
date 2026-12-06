@@ -20,7 +20,7 @@ export class CacheDeNonces {
   }
 
   private purgar(ahora: number): void {
-    if (ahora - this.ultimaPurga < INTERVALO_DE_PURGA_MS && this.caducidades.size < this.tope) return;
+    if (ahora - this.ultimaPurga < INTERVALO_DE_PURGA_MS) return;
     this.ultimaPurga = ahora;
     for (const [nonce, caducidad] of this.caducidades) {
       if (caducidad < ahora) this.caducidades.delete(nonce);

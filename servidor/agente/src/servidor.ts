@@ -27,6 +27,7 @@ const TOPE_NONCES = 10_000;
 
 interface Estado {
   clavePublica: KeyObject;
+  arranque: number;
   ahora: () => number;
   limiteCuerpo: number;
   nonces: CacheDeNonces;
@@ -80,7 +81,7 @@ async function atender(peticion: IncomingMessage, respuesta: ServerResponse, est
   const fecha = cabeceraUnica(peticion, CABECERA_FECHA, FORMATO_FECHA);
   const nonce = cabeceraUnica(peticion, CABECERA_NONCE, FORMATO_NONCE);
   const firma = cabeceraUnica(peticion, CABECERA_FIRMA, FORMATO_FIRMA);
-  if (fecha === undefined || nonce === undefined || firma === undefined || Math.abs(momento - Number(fecha)) > VENTANA_MS) {
+  if (fecha === undefined || nonce === undefined || firma === undefined || Math.abs(momento - Number(fecha)) > VENTANA_MS || Number(fecha) < estado.arranque) {
     noAutorizada(respuesta);
     return;
   }
@@ -123,9 +124,11 @@ async function atender(peticion: IncomingMessage, respuesta: ServerResponse, est
 }
 
 export function crearServidor(opciones: OpcionesDelServidor): Server {
+  const ahora = opciones.ahora ?? Date.now;
   const estado: Estado = {
     clavePublica: opciones.clavePublica,
-    ahora: opciones.ahora ?? Date.now,
+    arranque: ahora(),
+    ahora,
     limiteCuerpo: opciones.limiteCuerpo ?? LIMITE_CUERPO,
     nonces: new CacheDeNonces(opciones.topeNonces ?? TOPE_NONCES, VENTANA_MS),
   };
