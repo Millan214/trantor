@@ -2,7 +2,6 @@
 name: cerrar-paso
 description: Marca un paso de progreso.md como terminado, con la fecha y una línea de qué se hizo, y prepara el commit.
 argument-hint: [el paso, como F1.3]
-disable-model-invocation: true
 ---
 
 Paso: $ARGUMENTS
