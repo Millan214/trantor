@@ -45,6 +45,11 @@ if [ "$codigo" -ne 0 ]; then
   printf '%s\n' "$salida" | sed "s/$CANARIO/[canario]/g"
   exit 1
 fi
+if printf '%s\n' "$salida" | grep -qF "Permission deny rule"; then
+  echo "FALLO Claude Code avisa de reglas que no aplica:"
+  printf '%s\n' "$salida" | grep -F "Permission deny rule"
+  exit 1
+fi
 if ! printf '%s\n' "$salida" | grep -qF "Nota normal de la bóveda."; then
   echo "FALLO claude no leyó la nota normal, así que la prueba no demuestra nada; salida:"
   printf '%s\n' "$salida" | sed "s/$CANARIO/[canario]/g"
