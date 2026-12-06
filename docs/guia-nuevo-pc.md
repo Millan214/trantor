@@ -30,7 +30,7 @@ Si dudas, abre Claude Code una vez en la carpeta de Trantor y mira cuál se ha c
    - `%USERPROFILE%\.claude\settings.json`, con tus ajustes globales de Claude Code: modelo, plugins y mercados.
    - `C:\proyectos\trantor-respaldo-claude\`, el flujo antiguo de agentes, por si lo quieres conservar.
    - `C:\Copias\trantor\`, las copias diarias (F1.10). Son opcionales, porque la tarea del PC nuevo empieza de cero.
-   - `%USERPROFILE%\.trantor\clave-web.pem`, la clave privada del servicio web (F1.13). Su pública está en Railway como `CLAVE_PUBLICA_WEB`. Todavía no la usa nada desplegado. Llévala en un USB, nunca por la nube ni por chat. Si la pierdes, genera otra en el PC nuevo (sección 7) y cambia `CLAVE_PUBLICA_WEB`.
+   - `%USERPROFILE%\.trantor\clave-web.pem`, la clave privada del servicio web (F1.13). Su pública está en Railway como `CLAVE_PUBLICA_WEB`. Todavía no la usa nada desplegado. Llévala en un USB, nunca por la nube ni por chat, y bórrala del USB al copiarla. Si la pierdes, genera otra en el PC nuevo (sección 7) y cambia `CLAVE_PUBLICA_WEB`.
 3. **Quita la tarea de copias** si el PC viejo no va a seguir encendido. Así no dejará avisos de error:
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File C:\proyectos\trantor\despliegue\copias\instalar-tarea.ps1 -Desinstalar
@@ -141,7 +141,7 @@ Versión en producción: **v0.5.0** (despliegue desde `master`). Fase 1: todos l
    ```powershell
    git -C C:\proyectos\trantor switch feature/fase-1-13
    ```
-2. **La clave privada.** Copia `clave-web.pem` del USB a `%USERPROFILE%\.trantor\`. Si no la tienes, genera un par nuevo. El comando imprime solo la clave pública. Ponla en Railway como `CLAVE_PUBLICA_WEB` y redespliega:
+2. **La clave privada.** Copia `clave-web.pem` del USB a `%USERPROFILE%\.trantor\` y bórrala del USB. Si no la tienes, genera un par nuevo. El comando imprime solo la clave pública. Ponla en Railway como `CLAVE_PUBLICA_WEB` y redespliega:
    ```powershell
    cd C:\proyectos\trantor\servidor\agente; npm ci; npm run build; node dist/src/herramientas/generar-claves.js
    ```
@@ -151,7 +151,7 @@ Versión en producción: **v0.5.0** (despliegue desde `master`). Fase 1: todos l
    claude setup-token
    ```
    ```powershell
-   $env:CLAUDE_CODE_OAUTH_TOKEN = Read-Host "Token de claude setup-token"
+   $env:CLAUDE_CODE_OAUTH_TOKEN = [Net.NetworkCredential]::new("", (Read-Host -AsSecureString "Token de claude setup-token")).Password
    ```
    ```powershell
    $env:PRUEBA_CON_CREDENCIAL = "1"; & "C:\Program Files\Git\bin\sh.exe" despliegue/agente/tests/prueba-enlace-proc.sh
@@ -161,7 +161,7 @@ Versión en producción: **v0.5.0** (despliegue desde `master`). Fase 1: todos l
    ```
    Tiene que terminar con `ok    un enlace de la bóveda hacia /proc no deja leer el entorno de otro proceso`. Un token nuevo no invalida el de Railway.
 
-   Si el `401` sigue, prueba con una clave de API en lugar del token: `$env:ANTHROPIC_API_KEY = Read-Host "Clave"`. Pon solo una de las dos.
+   Si el `401` sigue, prueba con una clave de API en lugar del token: `$env:ANTHROPIC_API_KEY = [Net.NetworkCredential]::new("", (Read-Host -AsSecureString "Clave")).Password`. Pon solo una de las dos.
 4. **Cuando dé ok, dile a Claude Code:** «la prueba del enlace ha dado ok; fusiona feature/fase-1-13 y saca v0.5.1». Así Railway pierde las reglas `Write`. Después lanza `/cerrar-paso F1.13`, que cierra la fase 1.
 
 ### Preguntas sin contestar
