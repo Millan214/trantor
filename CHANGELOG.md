@@ -1,5 +1,12 @@
 # Cambios
 
+## v0.4.0 - 2026-12-06
+
+- Permisos de `claude` fijados en la imagen del agente con `/etc/claude-code/managed-settings.json`, de root y 0644: solo reglas y hooks gestionados, modo `dontAsk`, sin bypass ni Bash, web, MCP, Agent ni Skill; lee la bóveda y Trantor y edita solo la bóveda fuera de `.git` (F1.9, RS5, RS2, RS6, RS9).
+- La prueba del contenedor comprueba las claves, el dueño del archivo y que `claude doctor` no encuentra entradas inválidas.
+- Investigación y decisión sobre los permisos de Claude Code en modo no interactivo (F1.9).
+- `despliegue/`, `servidor/agente/` y `.dockerignore` pasan a pedir confirmación al editar en este repositorio.
+
 ## v0.3.0 - 2026-12-06
 
 - El agente corre sin root: el contenedor solo es root al arrancar para preparar `/datos` y sincronizar los repositorios, y después `tini` y el resto corren como `agente`, sin capacidades ni programas setuid (F1.8, RS6).
