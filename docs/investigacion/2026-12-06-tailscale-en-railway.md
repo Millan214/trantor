@@ -58,6 +58,17 @@ Condiciones para A:
 - **Funnel.** Nunca `tailscale funnel`, que lo publicaría en Internet.
 - **El servicio del agente.** No entra en la tailnet. Solo el servicio web habla con él, por `railway.internal`.
 
+## Resultado de la prueba (2026-12-06)
+
+La prueba está en `despliegue/prueba-tailscale` y se desplegó como servicio `prueba-tailscale` en Railway, desde la rama `feature/f1-7-prueba-tailscale`. Funcionó:
+
+- `tailscaled` arrancó en modo userspace con un usuario sin root (uid 1001). Entró en la tailnet con una clave de un solo uso, sin aprobación manual.
+- `tailscale serve` quedó «tailnet only» y confirmó que Funnel no estaba activo.
+- El certificado de Let's Encrypt se emitió por DNS-01 en unos 35 segundos.
+- Desde el móvil, con Tailscale conectado y en Chrome, todas las comprobaciones salieron en verde: HTTPS, contexto seguro, service worker y passkeys disponibles. La PWA se instaló, abrió como app y el micrófono funcionó.
+
+Queda resuelto lo que estaba sin comprobar sobre `serve` en Railway y sobre instalar la PWA desde `*.ts.net`. Sigue abierto lo del reloj.
+
 ## Sin comprobar
 
 - Que `tailscale serve` funcione en modo userspace **dentro de Railway**. Las fuentes oficiales no lo dicen, y un hilo antiguo de Railway habla de problemas con conexiones hacia la tailnet.

@@ -56,10 +56,10 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 - Servidor en TypeScript: Node ligero (Fastify o Hono) con WebSockets para el tiempo real.
 - PWA en React como SPA estática, con Vite y `vite-plugin-pwa`. Sin Next.js.
 - El servidor interno del agente, también en Node. Ver la decisión del 2026-12-06.
+- Acceso por Tailscale, sin nada público: el servicio web corre `tailscaled` en modo userspace y `tailscale serve` le da HTTPS en `*.ts.net`; dentro de la app, un token por dispositivo (RS3). El reloj llega a través del móvil.
 
 ## Propuestas sin confirmar
 
-- Acceso por Tailscale, sin nada público, con un token por dispositivo (RS3).
 - Transcripción local con Whisper; voz local de respaldo con Piper, además de ElevenLabs.
 
 No las des por hechas: están en las decisiones pendientes de `.claude/decisions.md`.

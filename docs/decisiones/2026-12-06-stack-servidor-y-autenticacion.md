@@ -137,6 +137,7 @@ Tomada por la persona el 2026-12-06, después del consejo.
     - que la PWA se instala desde `*.ts.net`;
     - si el reloj llega por Tailscale o a través del móvil.
   - Si falla, se vuelve a la opción C: passkeys sobre la dirección de Railway.
+- **Acceso, decidido después de la prueba el 2026-12-06:** Tailscale delante, como en la propuesta. La prueba en Railway funcionó: certificado válido en `*.ts.net`, PWA instalada y micrófono en el móvil. Detalle en `docs/investigacion/2026-12-06-tailscale-en-railway.md`.
 - **Respuestas de la persona:**
   - Lee mejor TypeScript.
   - No quiere dominio propio.
