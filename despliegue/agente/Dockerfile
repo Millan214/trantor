@@ -37,9 +37,11 @@ ENV DISABLE_AUTOUPDATER=1 \
 COPY despliegue/agente/entrypoint.sh /entrypoint.sh
 COPY despliegue/agente/credencial-github.sh /usr/local/bin/credencial-github
 COPY despliegue/agente/sincronizar-repositorios.sh /usr/local/bin/sincronizar-repositorios
+COPY despliegue/agente/managed-settings.json /etc/claude-code/managed-settings.json
 COPY servidor/agente/package.json /opt/agente/package.json
 COPY --from=construccion /construccion/dist/src /opt/agente/src
-RUN chmod 0755 /entrypoint.sh /usr/local/bin/credencial-github /usr/local/bin/sincronizar-repositorios \
+RUN chmod 0755 /entrypoint.sh /usr/local/bin/credencial-github /usr/local/bin/sincronizar-repositorios /etc/claude-code \
+ && chmod 0644 /etc/claude-code/managed-settings.json \
  && find / -xdev -type f -perm /6000 -exec chmod a-s {} +
 
 WORKDIR /datos
