@@ -39,10 +39,34 @@ Cada decisión con su fecha y su porqué. Las de diseño importantes pasan antes
   - una prueba comprueba, como `agente`, que el archivo no se puede escribir y que Bash, Edit fuera de la bóveda y leer `/proc` se deniegan;
   - `despliegue/**` y `servidor/agente/**` pasan a `ask` en `.claude/settings.json`;
   - los ajustes de usuario de `CLAUDE_CONFIG_DIR=/datos/claude` no cuentan, porque los puede escribir `agente`;
-  - antes de F2.6 se separa el uid del servidor interno del de `claude` (F1.13), porque la herramienta Read no está en el sandbox;
+  - ~~antes de F2.6 se separa el uid del servidor interno del de `claude` (F1.13), porque la herramienta Read no está en el sandbox~~. Cambiado el 2026-12-06 por la decisión «Firma en lugar de secreto compartido»:
+    - en F1.13, el servidor interno deja de guardar un secreto que sirva para hacerse pasar por la web;
+    - los uids se separan antes de que entre un token de escritura en el contenedor del agente o de que `claude` tenga Bash;
   - el «sí» lo pide el servidor, con un resumen que genera él mismo y no el modelo (RS9). Vale para una sola acción, caduca, se registra (RS8) y entra por la sesión de la PWA (RS3). Nada que `claude` pueda leer sirve para aprobar.
 
   Se revisa en F3.4, cuando RF6 necesite Bash. Entonces habrá que probar el sandbox en Railway y no aceptar el modo débil antes de separar uids. También se añadirán `CODEOWNERS` y la regla de RS1 sobre las rutas de permisos, y se moverá la imagen si así se decide dónde vive la pieza de RS2. Análisis en `docs/decisiones/2026-12-06-permisos-del-agente.md` y `docs/investigacion/2026-12-06-permisos-claude-code-no-interactivo.md`.
+
+- **2026-12-06. Firma en lugar de secreto compartido entre la web y el agente; uids separados más adelante (F1.13, RS4, RS6, RS9).** Elegida la opción E del consejo, como se recomendó, y A para más adelante.
+  - **Ahora (F1.13).**
+    - El servicio web firma cada petición al servidor interno con una clave privada Ed25519 que solo tiene él.
+    - La firma cubre la hora, un nonce, el método, la ruta y el hash del cuerpo.
+    - El servidor interno solo guarda la clave pública, `CLAVE_PUBLICA_WEB`, que no es secreta. Rechaza las firmas fuera de una ventana corta y recuerda los nonces durante esa ventana.
+    - Se quita `SECRETO_AGENTE`.
+  - **También en F1.13.**
+    - `claude` se lanza con un entorno en lista blanca.
+    - `managed-settings.json` añade un `deny` explícito de Edit y Write sobre `/proc/**` y `/sys/**`.
+    - Una prueba comprueba que un enlace simbólico de la bóveda hacia `/proc` no se puede leer con Read.
+  - **Más adelante (A).** El servidor corre con un uid propio y lanza `claude` como `agente` mediante un lanzador sin privilegios.
+    - Es obligatorio antes de que entre un token de escritura en el contenedor del agente o de que `claude` tenga Bash.
+    - Antes hay que resolver quién crea el socket y con qué dueño, la supervisión con fallo rápido y sin root, y los dueños de la bóveda para git. También hace falta una prueba en Railway de que `agente` no lee el `environ` ni el `mem` del servidor.
+    - Se decide junto con «Cómo escribe el agente en la bóveda». Si F2.6 mete un token de escritura en el contenedor, A va antes de F2.6.
+
+  Porqué:
+  - Con la firma, lo que `claude` pueda leer del servidor deja de servir para hacerse pasar por la web, sea cual sea el uid.
+  - Cuesta unas 30 líneas y nada de dinero, y no toca la bóveda.
+  - Separar uids sí protegerá algo cuando haya tokens de escritura o Bash. Pero su parte difícil, git con dos dueños, depende de una decisión pendiente.
+
+  Riesgo que queda: `CLAUDE_CODE_OAUTH_TOKEN` sigue en el uid de `claude`, protegido solo por los `deny` de `/proc` y `/datos/claude`. Ninguna opción lo evita. Análisis en `docs/decisiones/2026-12-06-separar-servidor-de-claude.md`.
 
 ## Pendientes
 
@@ -55,6 +79,5 @@ Cada decisión con su fecha y su porqué. Las de diseño importantes pasan antes
 
   `planner` propone (b): el filtro de secretos y el formato se aplican antes de escribir, y el modelo no puede reescribir memorias antiguas. Cambia la decisión de permisos del 2026-12-06. El módulo de F1.12 sirve para las dos opciones. Hay que decidirlo antes de F2.6, junto con dónde escribe el agente.
 - **Cuándo se guarda la memoria (RF11).** ¿Cada conversación, o solo cuando lo pides? ¿Hace falta poder decir «no recuerdes esto»?
-- **Separar el servidor interno de `claude` antes de F2.6 (RS6, RS9).** Hoy el servidor corre como `agente`, y `claude` también correrá como `agente`. Así, `claude` podrá leer `SECRETO_AGENTE` en `/proc/<pid>/environ` del servidor. ¿Merece la pena correr el servidor con otro uid, o pasarle el secreto en un archivo 0400 que `agente` no pueda leer? Lo señaló `/revisar-seguridad` en F1.8. Desde la decisión de permisos del 2026-12-06 hay que separarlos antes de F2.6 (paso F1.13); solo queda abierto cómo.
 - **App de escritorio.** Diseño más allá de que Tauri cargue la PWA.
 - **Reloj.** Modelo concreto y alcance de la app Kotlin.
