@@ -19,7 +19,7 @@ function configurar(): Configuracion {
 }
 
 const configuracion = configurar();
-const servidor = crearServidor(configuracion.secreto);
+const servidor = crearServidor({ clavePublica: configuracion.clavePublica });
 
 servidor.on("error", (error: NodeJS.ErrnoException) => {
   salirConError(`el servidor del agente no puede escuchar en [${configuracion.direccion}]:${configuracion.puerto} (${error.code ?? error.message})`, 1);

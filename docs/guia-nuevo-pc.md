@@ -122,4 +122,4 @@ Pasado un minuto, en `C:\Copias\trantor\bundles` tienen que estar `boveda-<fecha
 ## Lo que no hace falta en el PC
 
 - **Tailscale:** solo hace falta en los dispositivos que abran la PWA (móvil, y Tauri cuando llegue). Para desarrollar no se necesita.
-- **Variables de Railway** (`CLAUDE_CODE_OAUTH_TOKEN`, `GITHUB_TOKEN_LECTURA`, `SECRETO_AGENTE`…): viven en Railway, no en el PC. `despliegue/.env.example` solo lista sus nombres.
+- **Variables de Railway** (`CLAUDE_CODE_OAUTH_TOKEN`, `GITHUB_TOKEN_LECTURA`, `CLAVE_PUBLICA_WEB`…): viven en Railway, no en el PC. `despliegue/.env.example` solo lista sus nombres.
