@@ -127,6 +127,13 @@ try {
     $codigo = Invoke-Copia @('https://github.com/x/bov eda.git')
     Assert-Cierto ($codigo -ne 0) 'rechaza un nombre de repositorio no válido'
 
+    $archivo = Join-Path $raiz 'un-archivo'
+    Set-Content -Path $archivo -Value 'x'
+    $codigo = Invoke-Copia @($boveda) (Join-Path $archivo 'destino')
+    Assert-Cierto ($codigo -ne 0) 'falla si no puede crear el destino'
+    Assert-Cierto (Test-Path (Join-Path $aviso 'ERROR-COPIAS.txt')) 'avisa en el escritorio si no puede crear el destino'
+    Remove-Item (Join-Path $aviso 'ERROR-COPIAS.txt')
+
     $codigo = Invoke-Copia @('--upload-pack=calc.exe')
     Assert-Cierto ($codigo -ne 0) 'rechaza una URL que empieza por guion'
 

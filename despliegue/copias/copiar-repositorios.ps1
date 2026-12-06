@@ -126,7 +126,17 @@ if (Test-DentroDeRepositorio $Destino) {
 
 $espejos = Join-Path $Destino 'espejos'
 $bundles = Join-Path $Destino 'bundles'
-New-Item -ItemType Directory -Force -Path $espejos, $bundles | Out-Null
+try {
+    New-Item -ItemType Directory -Force -Path $espejos, $bundles | Out-Null
+    if (-not ((Test-Path -LiteralPath $espejos -PathType Container) -and (Test-Path -LiteralPath $bundles -PathType Container))) {
+        throw 'no se ha podido crear la carpeta'
+    }
+} catch {
+    $texto = @("Las copias de los repositorios han fallado el $(Get-Date -Format 'yyyy-MM-dd HH:mm').", '', "No se puede usar el destino $Destino : $($_.Exception.Message)", '', 'Vuelve a instalar la tarea con otra carpeta (instalar-tarea.ps1 -Destino ...).')
+    if ($Aviso -and (Test-Path -LiteralPath $Aviso)) { Set-Content -LiteralPath (Join-Path $Aviso $archivoAviso) -Value $texto -Encoding UTF8 }
+    Write-Host ($texto -join [Environment]::NewLine)
+    exit 1
+}
 Write-Registro "inicio: $Repositorios"
 
 $urls = @($Repositorios -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
