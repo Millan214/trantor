@@ -36,7 +36,28 @@ Agentes en `.claude/agents/` y skills en `.claude/skills/`, copiados de everythi
 | `code-reviewer` | Revisión de calidad, seguridad y mantenibilidad |
 | `security-reviewer` | Vulnerabilidades: secretos, inyección, SSRF, OWASP Top 10 |
 
-Agente propio: `git-flow`, para cualquier operación de git. Ramas `master`, `develop`, `feature/`, `release/` y `hotfix/`, fusiones con `--no-ff` y etiquetas `vX.Y.Z`. Nada llega a `master` sin una persona.
+Agente propio: `git-flow`, para cualquier operación de git. Ramas `master`, `develop`, `feature/fase-<N>` con un paso por rama (`feature/fase-1-8`), `feature/<tema>` para lo que no es del plan, `release/` y `hotfix/`. Fusiones con `--no-ff` y etiquetas `vX.Y.Z`.
+
+En local trabaja sin pedir permiso: commits, fusiones, push y versiones en `master`. Desde Railway nada llega a `master` sin el «sí» de la persona (RS2).
+
+## Cuándo preguntar
+
+Pregunta solo lo que necesita a la persona:
+- una decisión pendiente o de diseño (`/decidir`);
+- algo en sus cuentas que no puedes hacer tú;
+- un gasto nuevo;
+- algo destructivo o que no se puede deshacer.
+
+Lo demás, hazlo y cuéntalo. Eso incluye leer, probar, hacer commits, fusionar, subir y documentar.
+
+## Railway
+
+En local puedes usar la CLI `railway`, con la sesión de la persona y el proyecto ya enlazado: ver servicios, logs y despliegues, redesplegar y cambiar ajustes o variables. Reglas:
+- Nunca enseñes el valor de una variable. Lista solo los nombres y genera los secretos sin imprimirlos (RS4).
+- Nunca crees dominios públicos ni proxies TCP en el servicio del agente (RS6).
+- Cada cambio de ajustes, apúntalo en la tabla de `.claude/proyecto/arquitectura.md`.
+- Pregunta antes de borrar servicios, volúmenes o despliegues, y antes de cualquier cosa que suba el gasto (RS8).
+- Desde Railway, Giskard no tiene credencial de Railway ni la tendrá (RS2).
 
 | Skill | Para qué |
 | --- | --- |
