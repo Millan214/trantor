@@ -1,0 +1,37 @@
+{
+  "allowManagedPermissionRulesOnly": true,
+  "allowManagedHooksOnly": true,
+  "allowedMcpServers": [],
+  "enableAllProjectMcpServers": false,
+  "strictKnownMarketplaces": [],
+  "permissions": {
+    "defaultMode": "dontAsk",
+    "disableBypassPermissionsMode": "disable",
+    "blockReadsOutsideWorkingDirectories": true,
+    "additionalDirectories": ["/datos/repos/trantor"],
+    "allow": [
+      "Read(//datos/repos/boveda/**)",
+      "Read(//datos/repos/trantor/**)",
+      "Edit(//datos/repos/boveda/**)"
+    ],
+    "deny": [
+      "Bash",
+      "WebFetch",
+      "WebSearch",
+      "Agent",
+      "Skill",
+      "Read(//proc/**)",
+      "Read(//sys/**)",
+      "Read(//etc/**)",
+      "Read(//run/**)",
+      "Read(//root/**)",
+      "Read(//home/**)",
+      "Read(//opt/**)",
+      "Read(//datos/claude/**)",
+      "Edit(//datos/claude/**)",
+      "Edit(//datos/repos/trantor/**)",
+      "Edit(//datos/repos/boveda/.git/**)"
+    ],
+    "ask": []
+  }
+}

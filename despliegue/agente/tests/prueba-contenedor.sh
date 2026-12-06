@@ -145,6 +145,87 @@ else
   suspender "programas setuid o setgid en la imagen: $setuid"
 fi
 
+salida="$(docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" "$IMAGEN" sh -c '
+stat -c "%U %a %n" /etc/claude-code /etc/claude-code/managed-settings.json
+ls -A /etc/claude-code
+[ -w /etc/claude-code ] && echo carpeta-escribible
+[ -w /etc/claude-code/managed-settings.json ] && echo archivo-escribible
+echo fin' 2>&1)"
+if contiene "$salida" "root 755 /etc/claude-code" && contiene "$salida" "root 644 /etc/claude-code/managed-settings.json" && ! contiene "$salida" carpeta-escribible && ! contiene "$salida" archivo-escribible && ! contiene "$salida" managed-settings.d; then
+  aprobar "los ajustes gestionados son de root y agente no puede cambiarlos"
+else
+  suspender "ajustes gestionados en /etc/claude-code: $salida"
+fi
+
+ajustes="$(docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" "$IMAGEN" node -e '
+const a = require("/etc/claude-code/managed-settings.json");
+const p = a.permissions ?? {};
+const lineas = [
+  "reglas-solo-gestionadas=" + a.allowManagedPermissionRulesOnly,
+  "hooks-solo-gestionados=" + a.allowManagedHooksOnly,
+  "hooks=" + JSON.stringify(a.hooks ?? null),
+  "mcp=" + JSON.stringify(a.allowedMcpServers),
+  "mcp-proyecto=" + a.enableAllProjectMcpServers,
+  "mercados=" + JSON.stringify(a.strictKnownMarketplaces),
+  "bypass=" + p.disableBypassPermissionsMode,
+  "modo=" + p.defaultMode,
+  "lecturas-fuera=" + p.blockReadsOutsideWorkingDirectories,
+  "directorios=" + JSON.stringify(p.additionalDirectories ?? []),
+  "ask=" + JSON.stringify(p.ask ?? []),
+  ...(p.allow ?? []).map((r) => "allow " + r),
+  ...(p.deny ?? []).map((r) => "deny " + r),
+];
+console.log(lineas.join("\n"));
+' 2>&1)"
+for esperado in \
+  "reglas-solo-gestionadas=true" \
+  "hooks-solo-gestionados=true" \
+  "hooks=null" \
+  "mcp=[]" \
+  "mcp-proyecto=false" \
+  "mercados=[]" \
+  "bypass=disable" \
+  "modo=dontAsk" \
+  "lecturas-fuera=true" \
+  'directorios=["/datos/repos/trantor"]' \
+  "ask=[]" \
+  "deny Bash" \
+  "deny WebFetch" \
+  "deny WebSearch" \
+  "deny Agent" \
+  "deny Skill" \
+  "deny Read(//proc/**)" \
+  "deny Read(//sys/**)" \
+  "deny Read(//etc/**)" \
+  "deny Read(//run/**)" \
+  "deny Read(//root/**)" \
+  "deny Read(//home/**)" \
+  "deny Read(//opt/**)" \
+  "deny Read(//datos/claude/**)" \
+  "deny Edit(//datos/claude/**)" \
+  "deny Edit(//datos/repos/trantor/**)" \
+  "deny Edit(//datos/repos/boveda/.git/**)"; do
+  if contiene "$ajustes" "$esperado"; then
+    aprobar "ajustes gestionados: $esperado"
+  else
+    suspender "falta en los ajustes gestionados: $esperado"
+  fi
+done
+permitidas="$(printf '%s\n' "$ajustes" | sed -n 's/^allow //p' | sort | tr '\n' ' ')"
+if [ "$permitidas" = "Edit(//datos/repos/boveda/**) Read(//datos/repos/boveda/**) Read(//datos/repos/trantor/**) " ]; then
+  aprobar "solo permite leer la bóveda y Trantor y editar la bóveda"
+else
+  suspender "reglas allow inesperadas: $permitidas"
+fi
+
+salida="$(docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -w /tmp "$IMAGEN" sh -c 'timeout 60 claude doctor </dev/null' 2>&1)"
+codigo=$?
+if [ "$codigo" -eq 0 ] && menciona "$salida" "Claude Code doctor" &&! menciona "$salida" "Invalid settings" && ! menciona "$salida" "managed-settings.json"; then
+  aprobar "Claude Code acepta los ajustes gestionados sin entradas inválidas"
+else
+  suspender "claude doctor encuentra problemas en los ajustes: $salida"
+fi
+
 if docker run --rm --entrypoint sh "$IMAGEN" -c 'command -v sudo' >/dev/null 2>&1; then
   suspender "sudo está instalado"
 else

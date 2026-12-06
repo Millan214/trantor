@@ -2,6 +2,7 @@
 !despliegue/agente/entrypoint.sh
 !despliegue/agente/credencial-github.sh
 !despliegue/agente/sincronizar-repositorios.sh
+!despliegue/agente/managed-settings.json
 !servidor/agente/package.json
 !servidor/agente/package-lock.json
 !servidor/agente/tsconfig.json
