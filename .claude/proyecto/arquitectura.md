@@ -39,6 +39,11 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 - El contenedor del agente arranca como root solo para preparar el volumen y sincronizar los repositorios. Después hace `exec gosu agente tini -- …`, y no queda ningún proceso root ni ningún programa setuid en la imagen (RS6). No lleva `USER` en el Dockerfile: Railway monta el volumen como root y hace falta el `chown` del arranque. Tampoco `RAILWAY_RUN_UID`.
 - El arranque se niega a seguir si Railway anuncia un dominio público o un proxy TCP (`RAILWAY_PUBLIC_DOMAIN`, `RAILWAY_TCP_PROXY_DOMAIN`).
 - La imagen del agente se construye desde la raíz del repositorio con `despliegue/agente/Dockerfile`. El `.dockerignore` de la raíz es una lista blanca.
+- La configuración de cada servicio vive en sus ajustes y variables de Railway, que solo cambia la persona. En el repositorio no hay `railway.json` ni Infrastructure as Code (decisión del 2026-12-06). La tabla de abajo describe la configuración, pero no la aplica. Si no coincide con Railway, manda Railway y hay que corregir la tabla.
+
+| Servicio | Construcción | Root Directory | Watch paths | Reinicio | Dominios | Volumen | Variables |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `trantor` (agente) | `RAILWAY_DOCKERFILE_PATH=despliegue/agente/Dockerfile` | vacío (raíz del repositorio) | `/despliegue/agente/**`, `/servidor/agente/**` | On Failure | ninguno, ni proxy TCP | `/datos` | `CLAUDE_CODE_OAUTH_TOKEN` (o `ANTHROPIC_API_KEY` de respaldo), `GITHUB_TOKEN_LECTURA`, `SECRETO_AGENTE` |
 - Acceso a GitHub con tokens de grano fino: uno de solo lectura para los repositorios buenos y, cuando haga falta escribir, otro que solo escribe en los repositorios aparte. Sin GitHub Pro.
 - Lo dicho sobre contenedores y volúmenes viene de extractos de búsqueda, sin abrir la documentación completa. Compruébalo antes de basar código en ello.
 
@@ -71,9 +76,24 @@ Es la frontera entre el servicio web y el del agente (RS6). El código está en 
   - 413 si la petición trae cuerpo;
   - 404 si la ruta no existe;
   - 405 si el método no es el permitido.
-- Hoy solo existe `GET /salud`, que responde 204. Lanzar `claude -p` llega con F2.6, después de fijar los permisos en F1.9 (RS5). Correrá como `agente` con `spawn` sin shell, el prompt por stdin, el entorno en lista blanca y sin `SECRETO_AGENTE`.
+- Hoy solo existe `GET /salud`, que responde 204. Lanzar `claude -p` llega con F2.6, con los permisos de F1.9 (RS5): ver «Permisos de `claude`». Correrá como `agente` con `spawn` sin shell, el prompt por stdin, el entorno en lista blanca y sin `SECRETO_AGENTE`.
 - Riesgo aceptado: `claude` corre con el mismo uid y puede leer el secreto en `/proc`. No gana nada con él, porque el secreto solo permite pedir lo que `claude` ya puede hacer. Hay que revisarlo antes de F2.6: ver las decisiones pendientes.
 - Riesgo aceptado: el secreto viaja en HTTP sin cifrar por la red privada de Railway, que comparten todos los servicios del proyecto. La única defensa es el secreto, así que en el proyecto solo debe haber servicios propios.
+
+## Permisos de `claude`
+
+Desde F1.9, la imagen lleva `despliegue/agente/managed-settings.json` en `/etc/claude-code/`, a nombre de root y con permisos 0644. Manda sobre cualquier `settings.json` de la bóveda o de Trantor, y las reglas y los hooks de esos archivos no cuentan. Ver la decisión del 2026-12-06.
+
+- **Qué hace solo.** Lee la bóveda (`/datos/repos/boveda`, que será su directorio de trabajo) y Trantor (`/datos/repos/trantor`), y edita solo la bóveda, fuera de `.git`.
+- **Qué tiene denegado.** Bash, WebFetch, WebSearch, MCP, plugins de mercados y `bypassPermissions`. Tampoco lee fuera de los directorios de trabajo, como `/proc`, `/etc` o `/datos/claude`.
+- **Modo `dontAsk`.** Lo que no está permitido se deniega sin esperar.
+- **Qué pasa por el «sí».** Git, borrar y archivar los hará el servidor, tras el «sí» por voz (F2.6).
+- **`CLAUDE_CONFIG_DIR=/datos/claude`.** Es escribible por `agente`, así que sus ajustes de usuario no cuentan.
+- **La prueba** (`despliegue/agente/tests/prueba-contenedor.sh`) comprueba las claves, el dueño del archivo y que `claude doctor` no encuentra entradas inválidas. No prueba el comportamiento con el modelo.
+- **Pendiente para F2.6.**
+  - El `spawn` de `claude` usará `cwd: /datos/repos/boveda`. Con el `WORKDIR` de la imagen (`/datos`), `blockReadsOutsideWorkingDirectories` dejaría leer todo `/datos`.
+  - Una prueba con credencial real comprobará que se deniegan Bash, Edit fuera de la bóveda, la lectura de `/proc` y un enlace simbólico de la bóveda hacia fuera.
+  - La skill y los agentes de la bóveda siguen cargando su texto como contexto (RS9). Por eso `Agent` y `Skill` están en `deny`.
 
 ## Propuestas sin confirmar
 
@@ -90,7 +110,7 @@ servidor/     servidor web y servidor interno del agente (agente/src, agente/tes
 web/          PWA
 escritorio/   app Tauri
 reloj/        app Kotlin (al final)
-despliegue/   imagen, configuración de Railway y scripts
+despliegue/   imágenes, scripts de arranque y sus pruebas
 docs/         documentación (specs/, investigacion/, consejo/, visual/)
 ```
 

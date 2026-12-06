@@ -17,16 +17,18 @@
       "Bash(git reset --hard *)"
     ],
     "ask": [
-      "Bash(git push *)",
-      "Bash(git merge *)",
-      "Bash(railway *)",
-      "Bash(gh *)",
       "Edit(/.github/**)",
       "Write(/.github/**)",
       "Edit(/.claude/settings.json)",
       "Write(/.claude/settings.json)",
       "Edit(/.claude/hooks/**)",
-      "Write(/.claude/hooks/**)"
+      "Write(/.claude/hooks/**)",
+      "Edit(/despliegue/**)",
+      "Write(/despliegue/**)",
+      "Edit(/servidor/agente/**)",
+      "Write(/servidor/agente/**)",
+      "Edit(/.dockerignore)",
+      "Write(/.dockerignore)"
     ]
   },
   "enabledPlugins": {}
