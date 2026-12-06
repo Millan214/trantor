@@ -5,7 +5,10 @@ HADOLINT := hadolint/hadolint:v2.12.0@sha256:30a8fd2e785ab6176eed53f74769e04f125
 
 test:
 	sh agente/tests/prueba-contenedor.sh
+	sh prueba-tailscale/tests/prueba-contenedor.sh
 
 lint:
 	docker run --rm -v "$(CURDIR)/agente:/mnt" -w /mnt $(SHELLCHECK) entrypoint.sh credencial-github.sh sincronizar-repositorios.sh tests/prueba-contenedor.sh
+	docker run --rm -v "$(CURDIR)/prueba-tailscale:/mnt" -w /mnt $(SHELLCHECK) arrancar.sh tests/prueba-contenedor.sh
 	docker run --rm -i $(HADOLINT) hadolint --ignore DL3008 - < agente/Dockerfile
+	docker run --rm -i $(HADOLINT) hadolint --ignore DL3008 - < prueba-tailscale/Dockerfile

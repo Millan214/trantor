@@ -4,7 +4,10 @@ set -u
 export MSYS_NO_PATHCONV=1
 
 DIRECTORIO_AGENTE="$(cd "$(dirname "$0")/.." && { pwd -W 2>/dev/null || pwd; })"
+RAIZ="$(cd "$(dirname "$0")/../../.." && { pwd -W 2>/dev/null || pwd; })"
 IMAGEN="trantor-agente:prueba"
+SECRETO_FALSO="secreto_falso_que_no_debe_salir-0123456789abcdef"
+RED="trantor-agente-prueba-red-$$"
 VOLUMEN="trantor-agente-prueba-$$"
 VERSION_CLAUDE="$(sed -n 's/^ARG CLAUDE_CODE_VERSION=//p' "$DIRECTORIO_AGENTE/Dockerfile" 2>/dev/null)"
 TOKEN_FALSO="token-falso-que-no-debe-salir"
@@ -15,14 +18,17 @@ FALLOS=0
 
 aprobar() { echo "ok    $1"; }
 suspender() { echo "FALLO $1"; FALLOS=$((FALLOS + 1)); }
+contiene() { printf '%s\n' "$1" | grep -qxF -- "$2"; }
+menciona() { printf '%s\n' "$1" | grep -qF -- "$2"; }
 
 limpiar() {
   docker rm -f "$VOLUMEN-contenedor" >/dev/null 2>&1
+  docker network rm "$RED" >/dev/null 2>&1
   docker volume rm "$VOLUMEN" "$VOLUMEN-origen" "$VOLUMEN-repos" "$VOLUMEN-vacio" "$VOLUMEN-sin-token" >/dev/null 2>&1
 }
 trap limpiar EXIT
 
-if ! docker build -q -t "$IMAGEN" "$DIRECTORIO_AGENTE" >/dev/null; then
+if ! docker build -q -t "$IMAGEN" -f "$DIRECTORIO_AGENTE/Dockerfile" "$RAIZ" >/dev/null; then
   echo "FALLO la imagen no se construye"
   exit 1
 fi
@@ -132,14 +138,126 @@ else
   suspender "variables de Claude Code: $entorno"
 fi
 
-docker run -d --name "$VOLUMEN-contenedor" -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" "$IMAGEN" >/dev/null 2>&1
-sleep 2
-usuario_sleep="$(docker exec "$VOLUMEN-contenedor" sh -c 'for p in /proc/[0-9]*; do if tr "\0" " " < "$p/cmdline" 2>/dev/null | grep -q "^sleep infinity"; then stat -c %U "$p"; fi; done' 2>&1)"
-if [ "$usuario_sleep" = "agente" ]; then
-  aprobar "el proceso que queda encendido corre como agente"
+setuid="$(docker run --rm --entrypoint find "$IMAGEN" / -xdev -type f -perm /6000 2>&1)"
+if [ -z "$setuid" ]; then
+  aprobar "la imagen no tiene programas setuid ni setgid"
 else
-  suspender "el proceso que queda encendido corre como: $usuario_sleep"
+  suspender "programas setuid o setgid en la imagen: $setuid"
 fi
+
+if docker run --rm --entrypoint sh "$IMAGEN" -c 'command -v sudo' >/dev/null 2>&1; then
+  suspender "sudo está instalado"
+else
+  aprobar "sudo no está instalado"
+fi
+
+salida="$(docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" "$IMAGEN" 2>&1)"
+codigo=$?
+if [ "$codigo" -ne 0 ] && menciona "$salida" SECRETO_AGENTE; then
+  aprobar "el servidor se niega a arrancar sin SECRETO_AGENTE"
+else
+  suspender "sin SECRETO_AGENTE: código $codigo, salida: $salida"
+fi
+
+for malo in "zqxw zqxw" '"zqxw"' "$(printf 'zqxw\nzqxw')" "zqxw" "zqxwzqxwzqxwzqxwzqxwzqxwzqxwzqxwzqxwzqxwzqxw+"; do
+  salida="$(docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e "SECRETO_AGENTE=$malo" "$IMAGEN" true 2>&1)"
+  codigo=$?
+  if [ "$codigo" -ne 0 ] && menciona "$salida" SECRETO_AGENTE && ! menciona "$salida" zqxw; then
+    aprobar "se niega a arrancar con SECRETO_AGENTE mal pegada y no enseña su valor"
+  else
+    suspender "SECRETO_AGENTE mal pegada: código $codigo, salida: $salida"
+  fi
+done
+
+for variable in RAILWAY_PUBLIC_DOMAIN RAILWAY_TCP_PROXY_DOMAIN; do
+  salida="$(docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e SECRETO_AGENTE="$SECRETO_FALSO" -e "$variable=agente.example.com" "$IMAGEN" true 2>&1)"
+  codigo=$?
+  if [ "$codigo" -ne 0 ] && menciona "$salida" "$variable"; then
+    aprobar "se niega a arrancar con $variable: el agente no se publica"
+  else
+    suspender "arranca con $variable: código $codigo, salida: $salida"
+  fi
+done
+
+if docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e RAILWAY_PUBLIC_DOMAIN= "$IMAGEN" true >/dev/null 2>&1; then
+  aprobar "un RAILWAY_PUBLIC_DOMAIN vacío no impide arrancar"
+else
+  suspender "un RAILWAY_PUBLIC_DOMAIN vacío impide arrancar"
+fi
+
+docker network create "$RED" >/dev/null
+docker run -d --name "$VOLUMEN-contenedor" --network "$RED" --network-alias agente -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e SECRETO_AGENTE="$SECRETO_FALSO" "$IMAGEN" >/dev/null 2>&1
+listo=""
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  if docker logs "$VOLUMEN-contenedor" 2>&1 | grep -q "escuchando"; then
+    listo=1
+    break
+  fi
+  sleep 1
+done
+if [ -n "$listo" ]; then
+  aprobar "el servidor del agente arranca"
+else
+  suspender "el servidor del agente no arranca: $(docker logs "$VOLUMEN-contenedor" 2>&1)"
+fi
+
+usuario_pid1="$(docker exec --user agente "$VOLUMEN-contenedor" sh -c 'stat -c %U /proc/1')"
+if [ "$usuario_pid1" = "agente" ]; then
+  aprobar "el proceso 1 corre como agente"
+else
+  suspender "el proceso 1 corre como: $usuario_pid1"
+fi
+
+capacidades="$(docker exec --user agente "$VOLUMEN-contenedor" sh -c 'sed -n "s/^CapEff:[[:space:]]*//p" /proc/1/status')"
+if [ "$capacidades" = "0000000000000000" ]; then
+  aprobar "el proceso 1 no tiene capacidades efectivas"
+else
+  suspender "capacidades efectivas del proceso 1: $capacidades"
+fi
+
+de_root="$(docker exec --user agente "$VOLUMEN-contenedor" sh -c 'for p in /proc/[0-9]*; do if awk "/^Uid:/ { exit !(\$2 == 0 || \$3 == 0) }" "$p/status" 2>/dev/null; then tr "\0" " " < "$p/cmdline"; echo; fi; done')"
+if [ -z "$de_root" ]; then
+  aprobar "ningún proceso corre como root tras el arranque"
+else
+  suspender "procesos de root tras el arranque: $de_root"
+fi
+
+usuario_servidor="$(docker exec --user agente "$VOLUMEN-contenedor" sh -c 'for p in /proc/[0-9]*; do if tr "\0" " " < "$p/cmdline" 2>/dev/null | grep -q "^node /opt/agente/"; then stat -c %U "$p"; fi; done')"
+if [ "$usuario_servidor" = "agente" ]; then
+  aprobar "el servidor del agente corre como agente"
+else
+  suspender "el servidor del agente corre como: $usuario_servidor"
+fi
+
+escucha="$(docker exec --user agente "$VOLUMEN-contenedor" sh -c 'cat /proc/net/tcp /proc/net/tcp6' | awk '$4 == "0A" && $2 !~ /^0B00007F:/ { print $2 }')"
+if [ "$escucha" = "00000000000000000000000000000000:1F9A" ]; then
+  aprobar "solo escucha el puerto 8090, en todas las direcciones"
+else
+  suspender "sockets escuchando: $escucha"
+fi
+
+pedir_salud() {
+  docker run --rm --network "$RED" --entrypoint node "$IMAGEN" -e "fetch('http://agente:8090/salud', { headers: process.argv[1] ? { authorization: process.argv[1] } : {} }).then((r) => console.log(r.status), (e) => console.log('error', e.cause?.code ?? e.message))" "$1" 2>&1
+}
+sin_secreto="$(pedir_salud "")"
+con_otro="$(pedir_salud "Bearer otro_secreto_que_no_es_el_bueno_0123456789abcdef")"
+con_secreto="$(pedir_salud "Bearer $SECRETO_FALSO")"
+if [ "$sin_secreto" = "401" ] && [ "$con_otro" = "401" ]; then
+  aprobar "desde otro servicio, sin el secreto responde 401"
+else
+  suspender "sin el secreto: '$sin_secreto', con otro: '$con_otro'"
+fi
+if [ "$con_secreto" = "204" ]; then
+  aprobar "desde otro servicio, con el secreto /salud responde 204"
+else
+  suspender "con el secreto: '$con_secreto'"
+fi
+if docker logs "$VOLUMEN-contenedor" 2>&1 | grep -qF "$SECRETO_FALSO"; then
+  suspender "los logs del servidor enseñan el secreto"
+else
+  aprobar "los logs del servidor no enseñan el secreto"
+fi
+
 inicio="$(date +%s)"
 docker stop -t 10 "$VOLUMEN-contenedor" >/dev/null 2>&1
 duracion=$(( $(date +%s) - inicio ))
@@ -149,8 +267,6 @@ else
   suspender "docker stop tarda ${duracion} s: las señales no llegan al proceso"
 fi
 
-contiene() { printf '%s\n' "$1" | grep -qxF -- "$2"; }
-menciona() { printf '%s\n' "$1" | grep -qF -- "$2"; }
 
 arrancar() {
   datos="$1"
@@ -228,7 +344,7 @@ stat -c %U /datos/repos /datos/repos/boveda /datos/repos/trantor | sort -u
 git -C /datos/repos/boveda remote get-url origin
 git -C /datos/repos/trantor log -1 --format=%s
 env | grep -c GITHUB_TOKEN_LECTURA
-cat /proc/1/environ >/dev/null 2>&1 && echo environ-legible || echo environ-ilegible
+if cat /proc/1/environ >/dev/null 2>&1; then grep -qF $TOKEN_GITHUB_FALSO /proc/1/environ && echo environ-con-token || echo environ-sin-token; else echo environ-ilegible; fi
 grep -rlF $TOKEN_GITHUB_FALSO /datos || echo datos-limpio
 " 2>&1)"
 if contiene "$salida" agente && ! contiene "$salida" root && contiene "$salida" inicio; then
@@ -241,7 +357,7 @@ if contiene "$salida" "$ORIGEN_PRUEBA/Millan214/boveda.git"; then
 else
   suspender "el remoto no tiene la URL limpia: $salida"
 fi
-if contiene "$salida" 0 && contiene "$salida" environ-ilegible; then
+if contiene "$salida" 0 && contiene "$salida" environ-sin-token; then
   aprobar "el proceso que queda encendido no tiene el token ni puede leer el de arranque"
 else
   suspender "el token sigue al alcance de agente: $salida"

@@ -4,6 +4,15 @@ set -eu
 [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] || unset CLAUDE_CODE_OAUTH_TOKEN
 [ -n "${ANTHROPIC_API_KEY:-}" ] || unset ANTHROPIC_API_KEY
 [ -n "${GITHUB_TOKEN_LECTURA:-}" ] || unset GITHUB_TOKEN_LECTURA
+[ -n "${SECRETO_AGENTE:-}" ] || unset SECRETO_AGENTE
+
+for variable in RAILWAY_PUBLIC_DOMAIN RAILWAY_TCP_PROXY_DOMAIN; do
+  eval "valor=\${$variable:-}"
+  if [ -n "$valor" ]; then
+    echo "error: $variable está puesta: el servicio del agente tiene un dominio público o un proxy TCP; quítalo en Settings → Networking" >&2
+    exit 64
+  fi
+done
 
 for variable in GITHUB_TOKEN GH_TOKEN; do
   eval "valor=\${$variable:-}"
@@ -33,7 +42,7 @@ if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && [ -z "${ANTHROPIC_API_KEY:-}" ]; the
   exit 64
 fi
 
-for credencial in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY GITHUB_TOKEN_LECTURA; do
+for credencial in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY GITHUB_TOKEN_LECTURA SECRETO_AGENTE; do
   eval "valor=\${$credencial:-}"
   case "$valor" in
     *[[:space:]\"\']*)
@@ -58,9 +67,22 @@ if [ -n "${GITHUB_TOKEN_LECTURA:-}" ]; then
   esac
 fi
 
+if [ -n "${SECRETO_AGENTE:-}" ]; then
+  case "$SECRETO_AGENTE" in
+    *[!A-Za-z0-9_-]*)
+      echo "error: SECRETO_AGENTE solo puede tener A-Z, a-z, 0-9, _ o -; genera otro en base64url o hexadecimal" >&2
+      exit 64
+      ;;
+  esac
+  if [ "${#SECRETO_AGENTE}" -lt 43 ]; then
+    echo "error: SECRETO_AGENTE es demasiado corto; genera uno con al menos 32 bytes aleatorios" >&2
+    exit 64
+  fi
+fi
+
 sincronizar() {
   if [ -n "${GITHUB_TOKEN_LECTURA:-}" ]; then
-    "$@" sincronizar-repositorios
+    "$@" env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u SECRETO_AGENTE sincronizar-repositorios
   else
     echo "aviso: falta GITHUB_TOKEN_LECTURA; no se clonan ni se actualizan los repositorios" >&2
   fi
@@ -71,8 +93,8 @@ if [ "$(id -u)" = "0" ]; then
   mkdir -p "$CLAUDE_CONFIG_DIR"
   find /datos -xdev ! -user agente -exec chown -h agente:agente {} +
   sincronizar gosu agente
-  exec gosu agente "$@"
+  exec gosu agente tini -- "$@"
 fi
 
 sincronizar env
-exec "$@"
+exec tini -- "$@"

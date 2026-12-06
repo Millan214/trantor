@@ -1,5 +1,13 @@
 # Cambios
 
+## v0.3.0 - 2026-12-06
+
+- El agente corre sin root: el contenedor solo es root al arrancar para preparar `/datos` y sincronizar los repositorios, y después `tini` y el resto corren como `agente`, sin capacidades ni programas setuid (F1.8, RS6).
+- Servidor interno del agente en Node y TypeScript (`servidor/agente/`), solo en `[::]:8090` y con secreto compartido; de momento solo `GET /salud` (F1.8, RS6). Nueva variable `SECRETO_AGENTE`.
+- El arranque se niega a seguir si el servicio tiene dominio público o proxy TCP (F1.8, RS6).
+- La imagen del agente se construye desde la raíz del repositorio con `despliegue/agente/Dockerfile`.
+- Acceso a la app por Tailscale decidido y probado en Railway (F1.7, RS3), y stack en TypeScript y React (F2.1).
+
 ## v0.2.0 - 2026-12-06
 
 - El agente clona o actualiza `boveda` y `trantor` en `/datos/repos` al arrancar, con un token de grano fino de solo lectura que solo existe durante el arranque (F1.5, RS4, RS9). Nueva variable `GITHUB_TOKEN_LECTURA`; `GITHUB_TOKEN` y `GH_TOKEN` se rechazan.

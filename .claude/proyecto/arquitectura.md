@@ -36,7 +36,9 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 
 - Servidor ligero: guarda repositorios, bóveda y Claude Code. PySpark y las cargas pesadas se siguen ejecutando en tu ordenador.
 - Railway ejecuta contenedores, no máquinas virtuales: lo instalado a mano se pierde al redesplegar. Claude Code y las herramientas van en la imagen; solo el volumen persiste.
-- La plantilla Linux de Railway entra como root: hay que cambiarlo (RS6).
+- El contenedor del agente arranca como root solo para preparar el volumen y sincronizar los repositorios. Después hace `exec gosu agente tini -- …`, y no queda ningún proceso root ni ningún programa setuid en la imagen (RS6). No lleva `USER` en el Dockerfile: Railway monta el volumen como root y hace falta el `chown` del arranque. Tampoco `RAILWAY_RUN_UID`.
+- El arranque se niega a seguir si Railway anuncia un dominio público o un proxy TCP (`RAILWAY_PUBLIC_DOMAIN`, `RAILWAY_TCP_PROXY_DOMAIN`).
+- La imagen del agente se construye desde la raíz del repositorio con `despliegue/agente/Dockerfile`. El `.dockerignore` de la raíz es una lista blanca.
 - Acceso a GitHub con tokens de grano fino: uno de solo lectura para los repositorios buenos y, cuando haga falta escribir, otro que solo escribe en los repositorios aparte. Sin GitHub Pro.
 - Lo dicho sobre contenedores y volúmenes viene de extractos de búsqueda, sin abrir la documentación completa. Compruébalo antes de basar código en ello.
 
@@ -51,20 +53,40 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 - La PWA es una sola base de código para móvil y escritorio. En el móvil se abre sin comandos nativos: la interfaz tiene que funcionar sin ellos.
 - La ventana de Tauri carga la página desde el servidor: no abre sin conexión salvo que se guarde algo en caché.
 
+## Stack
+
+- Servidor en TypeScript: Node ligero (Fastify o Hono) con WebSockets para el tiempo real.
+- PWA en React como SPA estática, con Vite y `vite-plugin-pwa`. Sin Next.js.
+- El servidor interno del agente, también en Node. Ver la decisión del 2026-12-06.
+- Acceso por Tailscale, sin nada público: el servicio web corre `tailscaled` en modo userspace y `tailscale serve` le da HTTPS en `*.ts.net`; dentro de la app, un token por dispositivo (RS3). El reloj llega a través del móvil.
+
+## Servidor interno del agente
+
+Es la frontera entre el servicio web y el del agente (RS6). El código está en `servidor/agente/`.
+
+- Escucha en `[::]:8090`, en el puerto fijo y no en `PORT`. Solo se llega por la red privada: `http://<servicio>.railway.internal:8090`. No tiene dominio público, y el servicio del agente no entra nunca en la tailnet.
+- Cada petición lleva `Authorization: Bearer <SECRETO_AGENTE>`. El secreto es una variable de Railway (RS4) de al menos 43 caracteres de `[A-Za-z0-9_-]`. La web la recibe como referencia a la variable del agente.
+- Respuestas:
+  - 401 sin el secreto, sin decir si la ruta existe;
+  - 413 si la petición trae cuerpo;
+  - 404 si la ruta no existe;
+  - 405 si el método no es el permitido.
+- Hoy solo existe `GET /salud`, que responde 204. Lanzar `claude -p` llega con F2.6, después de fijar los permisos en F1.9 (RS5). Correrá como `agente` con `spawn` sin shell, el prompt por stdin, el entorno en lista blanca y sin `SECRETO_AGENTE`.
+- Riesgo aceptado: `claude` corre con el mismo uid y puede leer el secreto en `/proc`. No gana nada con él, porque el secreto solo permite pedir lo que `claude` ya puede hacer. Hay que revisarlo antes de F2.6: ver las decisiones pendientes.
+- Riesgo aceptado: el secreto viaja en HTTP sin cifrar por la red privada de Railway, que comparten todos los servicios del proyecto. La única defensa es el secreto, así que en el proyecto solo debe haber servicios propios.
+
 ## Propuestas sin confirmar
 
-- Servidor en Python con FastAPI y WebSockets para el tiempo real.
-- PWA con Next.js o React.
 - Transcripción local con Whisper; voz local de respaldo con Piper, además de ElevenLabs.
 
 No las des por hechas: están en las decisiones pendientes de `.claude/decisions.md`.
 
-## Estructura propuesta del repositorio
+## Estructura del repositorio
 
-Propuesta, pendiente de confirmar con el stack:
+Confirmada el 2026-12-06 (F1.8). `servidor/` tiene una carpeta por pieza; la primera es `servidor/agente/`.
 
 ```
-servidor/     servidor y agente (src/, tests/)
+servidor/     servidor web y servidor interno del agente (agente/src, agente/tests)
 web/          PWA
 escritorio/   app Tauri
 reloj/        app Kotlin (al final)
