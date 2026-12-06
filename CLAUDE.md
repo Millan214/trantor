@@ -87,3 +87,5 @@ Para avanzar en el plan, usa `/siguiente-paso`. Al terminar un paso, `/cerrar-pa
 - Linter: `make lint`
 
 El `Makefile` raíz delega en el de cada pieza (`servidor/`, `web/`…) que exista. En Windows hace falta `make` (`choco install make`).
+
+Para montar el proyecto en otro PC: `docs/guia-nuevo-pc.md`.

@@ -1,0 +1,125 @@
+# Guía para montar Trantor en otro PC (Windows)
+
+Lo que hace falta para trabajar en Trantor y en la bóveda desde un ordenador nuevo. Versiones del PC anterior, el 2026-12-06. Sirven de referencia: no hace falta que coincidan.
+
+## 0. Antes de dejar el PC viejo
+
+1. **Sube todo.** En cada repositorio:
+   ```powershell
+   git -C C:\proyectos\trantor status -sb
+   ```
+   ```powershell
+   git -C C:\proyectos\boveda status -sb
+   ```
+   No puede quedar nada sin commit ni ninguna rama «ahead». Si queda algo, haz push.
+2. **Guarda lo que no está en Git:**
+   - La memoria de Claude Code de este proyecto, en `%USERPROFILE%\.claude\projects\C--proyectos-trantor\memory\`. Son dos archivos pequeños y puedes copiarlos a mano.
+   - `%USERPROFILE%\.claude\settings.json`, con tus ajustes globales de Claude Code: modelo, plugins y mercados.
+   - `C:\proyectos\trantor-respaldo-claude\`, el flujo antiguo de agentes, por si lo quieres conservar.
+   - `C:\Copias\trantor\`, las copias diarias (F1.10). Son opcionales, porque la tarea del PC nuevo empieza de cero.
+3. **Quita la tarea de copias** si el PC viejo no va a seguir encendido. Así no dejará avisos de error:
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File C:\proyectos\trantor\despliegue\copias\instalar-tarea.ps1 -Desinstalar
+   ```
+
+## 1. Programas
+
+Instálalos en este orden, en una PowerShell **como administrador**. Chocolatey va primero porque instala el resto.
+
+| Programa | Para qué | Versión anterior | Cómo |
+| --- | --- | --- | --- |
+| Chocolatey | Instalar lo demás | 2.7.1 | Comando de https://chocolatey.org/install (sección «Individual») |
+| Git for Windows | Repositorios. Incluye Git Bash y Git Credential Manager | 2.53 | `choco install git -y` |
+| Node.js | Servidor del agente (pide ≥ 22) | 24.14 | `choco install nodejs-lts -y` |
+| GNU Make | `make test` y `make lint` | — (faltaba en el PC anterior) | `choco install make -y` |
+| Docker Desktop | Pruebas de los contenedores, lint y servidor en Docker | 27.3 | `choco install docker-desktop -y`, reiniciar y abrirlo una vez para aceptar las condiciones |
+| Railway CLI | Ver y ajustar Railway desde local | 5.77 | `npm install -g @railway/cli` |
+| Claude Code | El asistente de desarrollo | 2.1 | App de escritorio de Claude (https://claude.ai/download), o `npm install -g @anthropic-ai/claude-code` |
+
+PowerShell 5.1 ya viene con Windows y basta para las copias.
+
+Cierra y vuelve a abrir la terminal para que se actualice el `PATH`. Luego comprueba que todo responde:
+
+```powershell
+git --version; node --version; make --version; docker --version; railway --version; claude --version
+```
+
+## 2. Cuentas y sesiones
+
+Las credenciales no se copian del PC viejo: se inicia sesión de nuevo. Nada de esto va al repositorio (RS4).
+
+1. **GitHub:** el primer `git clone` del paso 3 abre el Git Credential Manager en el navegador. Inicia sesión como `Millan214` con 2FA.
+2. **Git:** tu nombre y tu correo para los commits.
+   ```powershell
+   git config --global user.name "Millan"
+   ```
+   ```powershell
+   git config --global user.email "<tu correo de GitHub>"
+   ```
+3. **Railway:** abre el navegador y elige el proyecto del agente.
+   ```powershell
+   railway login
+   ```
+4. **Claude Code:** inicia sesión con tu cuenta en la app, o con `claude` en una terminal.
+
+## 3. Repositorios
+
+```powershell
+New-Item -ItemType Directory -Force C:\proyectos
+```
+```powershell
+git clone https://github.com/Millan214/trantor.git C:\proyectos\trantor
+```
+```powershell
+git clone https://github.com/Millan214/boveda.git C:\proyectos\boveda
+```
+```powershell
+git -C C:\proyectos\trantor switch develop
+```
+
+Después enlaza Railway desde la carpeta de Trantor. Elige el proyecto `brilliant-determination`, el entorno `production` y el servicio `trantor`:
+
+```powershell
+cd C:\proyectos\trantor; railway link
+```
+
+Las rutas `C:\proyectos\trantor` y `C:\proyectos\boveda` importan: la memoria de Claude Code se guarda por ruta (`C--proyectos-trantor`), y la documentación usa esas rutas.
+
+## 4. Lo que guardaste en el paso 0
+
+- **Memoria de Claude Code:** abre Claude Code una vez en `C:\proyectos\trantor` para que cree la carpeta del proyecto. Después copia los archivos a `%USERPROFILE%\.claude\projects\C--proyectos-trantor\memory\`.
+- **Ajustes globales:** copia `settings.json` a `%USERPROFILE%\.claude\`. Los plugins que tenga activos se vuelven a instalar solos o desde la app.
+- **`.claude/settings.local.json`** no se sube a Git. Se volverá a crear cuando apruebes permisos.
+
+## 5. Copias diarias (F1.10, RS7)
+
+Elige una carpeta que no esté dentro de un repositorio ni sincronizada con Google Drive, OneDrive y similares. Si el PC nuevo tiene un segundo disco, mejor ahí.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\proyectos\trantor\despliegue\copias\instalar-tarea.ps1 -Destino "C:\Copias\trantor"
+```
+
+Para comprobarlo, lánzala una vez:
+
+```powershell
+Start-ScheduledTask -TaskName 'Trantor - copias de repositorios'
+```
+
+Pasado un minuto, en `C:\Copias\trantor\bundles` tienen que estar `boveda-<fecha>.bundle` y `trantor-<fecha>.bundle`, y en el Escritorio no debe aparecer `ERROR-COPIAS.txt`.
+
+## 6. Comprobación final
+
+1. Las pruebas pasan, con Docker Desktop abierto:
+   ```powershell
+   cd C:\proyectos\trantor; make test
+   ```
+2. Railway responde y ves el servicio `trantor` con su volumen `/datos`:
+   ```powershell
+   railway status
+   ```
+3. En la bóveda, `git pull` y `git push` funcionan sin pedir contraseña.
+
+## Lo que no hace falta en el PC
+
+- **Tailscale:** solo hace falta en los dispositivos que abran la PWA (móvil, y Tauri cuando llegue). Para desarrollar no se necesita.
+- **Variables de Railway** (`CLAUDE_CODE_OAUTH_TOKEN`, `GITHUB_TOKEN_LECTURA`, `SECRETO_AGENTE`…): viven en Railway, no en el PC. `despliegue/.env.example` solo lista sus nombres.
