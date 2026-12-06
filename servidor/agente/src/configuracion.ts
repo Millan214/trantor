@@ -1,26 +1,39 @@
+import type { KeyObject } from "node:crypto";
+import { ErrorDeClave, leerClavePublica } from "./firma.js";
+
 export class ErrorDeConfiguracion extends Error {}
 
 export interface Configuracion {
-  secreto: string;
+  clavePublica: KeyObject;
   puerto: number;
   direccion: string;
 }
 
 const PUERTO = 8090;
 const DIRECCION = "::";
-const SECRETO_PERMITIDO = /^[A-Za-z0-9_-]{43,}$/;
+const PROHIBIDAS: ReadonlyArray<[string, string]> = [
+  ["SECRETO_AGENTE", "SECRETO_AGENTE ya no se usa desde F1.13; bórrala del servicio en Railway"],
+  ["CLAVE_PRIVADA_WEB", "CLAVE_PRIVADA_WEB no puede estar en el servicio del agente; vive solo en el servicio web"],
+];
 
 export function leerConfiguracion(entorno: Record<string, string | undefined>): Configuracion {
-  const secreto = entorno.SECRETO_AGENTE ?? "";
-  if (secreto === "") {
+  for (const [variable, mensaje] of PROHIBIDAS) {
+    if ((entorno[variable] ?? "") !== "") throw new ErrorDeConfiguracion(mensaje);
+  }
+  const texto = entorno.CLAVE_PUBLICA_WEB ?? "";
+  if (texto === "") {
     throw new ErrorDeConfiguracion(
-      "falta SECRETO_AGENTE; genera uno con al menos 32 bytes aleatorios en base64url o hexadecimal",
+      "falta CLAVE_PUBLICA_WEB; genera el par con generar-claves y pon aquí la clave pública que imprime",
     );
   }
-  if (!SECRETO_PERMITIDO.test(secreto)) {
-    throw new ErrorDeConfiguracion(
-      "SECRETO_AGENTE debe tener al menos 43 caracteres de A-Z, a-z, 0-9, _ o -, en una sola línea y sin comillas",
-    );
+  try {
+    return { clavePublica: leerClavePublica(texto), puerto: PUERTO, direccion: DIRECCION };
+  } catch (error) {
+    if (error instanceof ErrorDeClave) {
+      throw new ErrorDeConfiguracion(
+        "CLAVE_PUBLICA_WEB no es una clave pública Ed25519: deben ser 43 caracteres base64url, en una sola línea y sin comillas",
+      );
+    }
+    throw error;
   }
-  return { secreto, puerto: PUERTO, direccion: DIRECCION };
 }

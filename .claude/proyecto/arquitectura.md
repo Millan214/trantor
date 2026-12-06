@@ -43,7 +43,7 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 
 | Servicio | Construcción | Root Directory | Watch paths | Reinicio | Dominios | Volumen | Variables |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `trantor` (agente) | `RAILWAY_DOCKERFILE_PATH=despliegue/agente/Dockerfile` | vacío (raíz del repositorio) | `/despliegue/agente/**`, `/servidor/agente/**` | On Failure | ninguno, ni proxy TCP | `/datos`, sin copias programadas: el plan Hobby no las permite (2026-12-06) | `CLAUDE_CODE_OAUTH_TOKEN` (o `ANTHROPIC_API_KEY` de respaldo), `GITHUB_TOKEN_LECTURA`, `SECRETO_AGENTE` |
+| `trantor` (agente) | `RAILWAY_DOCKERFILE_PATH=despliegue/agente/Dockerfile` | vacío (raíz del repositorio) | `/despliegue/agente/**`, `/servidor/agente/**` | On Failure | ninguno, ni proxy TCP | `/datos`, sin copias programadas: el plan Hobby no las permite (2026-12-06) | `CLAUDE_CODE_OAUTH_TOKEN` (o `ANTHROPIC_API_KEY` de respaldo), `GITHUB_TOKEN_LECTURA`, `CLAVE_PUBLICA_WEB` (desde F1.13; antes `SECRETO_AGENTE`, que el arranque ya rechaza) |
 - Acceso a GitHub con tokens de grano fino: uno de solo lectura para los repositorios buenos y, cuando haga falta escribir, otro que solo escribe en los repositorios aparte. Sin GitHub Pro.
 - Lo dicho sobre contenedores y volúmenes viene de extractos de búsqueda, sin abrir la documentación completa. Compruébalo antes de basar código en ello.
 
@@ -70,22 +70,28 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 Es la frontera entre el servicio web y el del agente (RS6). El código está en `servidor/agente/`.
 
 - Escucha en `[::]:8090`, en el puerto fijo y no en `PORT`. Solo se llega por la red privada: `http://<servicio>.railway.internal:8090`. No tiene dominio público, y el servicio del agente no entra nunca en la tailnet.
-- Cada petición lleva `Authorization: Bearer <SECRETO_AGENTE>`. El secreto es una variable de Railway (RS4) de al menos 43 caracteres de `[A-Za-z0-9_-]`. La web la recibe como referencia a la variable del agente.
+- Desde F1.13, cada petición va firmada por el servicio web con Ed25519 (decisión del 2026-12-06, «Firma en lugar de secreto compartido»):
+  - **Cabeceras.** `X-Trantor-Fecha` lleva milisegundos Unix, `X-Trantor-Nonce` 16 bytes aleatorios en base64url y `X-Trantor-Firma` 64 bytes en base64url.
+  - **Qué se firma.** La cadena `trantor-v1`, el método, la ruta con su consulta tal cual llega, la fecha, el nonce y el sha256 del cuerpo en hexadecimal, separados por saltos de línea. Está en `servidor/agente/src/firma.ts`, que también usará la web.
+  - **Clave pública.** El servidor solo guarda `CLAVE_PUBLICA_WEB`: 43 caracteres base64url, no es secreta. Se niega a arrancar si falta, si no es una clave Ed25519, si sigue puesta `SECRETO_AGENTE` o si aparece `CLAVE_PRIVADA_WEB`.
+  - **Clave privada.** Solo la tiene el servicio web (F2.2). Se genera con `node dist/src/herramientas/generar-claves.js <archivo>`, que la guarda en un PEM 0600 fuera del repositorio (`*.pem` está en `.gitignore`) e imprime solo la pública.
+  - **Ventana.** Se aceptan firmas con la hora a menos de 30 s del reloj del servidor. Cada nonce se recuerda mientras dura su ventana, en una caché de 10 000 como mucho. Si se llena, responde 503 en lugar de olvidar nonces.
 - Respuestas:
-  - 401 sin el secreto, sin decir si la ruta existe;
-  - 413 si la petición trae cuerpo;
+  - 401 sin firma válida, con la hora fuera de la ventana o con un nonce repetido, sin decir si la ruta existe;
+  - 413 si el cuerpo pasa de 64 KiB, o si `/salud` trae cuerpo;
   - 404 si la ruta no existe;
-  - 405 si el método no es el permitido.
-- Hoy solo existe `GET /salud`, que responde 204. Lanzar `claude -p` llega con F2.6, con los permisos de F1.9 (RS5): ver «Permisos de `claude`». Correrá como `agente` con `spawn` sin shell, el prompt por stdin, el entorno en lista blanca y sin `SECRETO_AGENTE`.
-- Riesgo aceptado: `claude` corre con el mismo uid y puede leer el secreto en `/proc`. No gana nada con él, porque el secreto solo permite pedir lo que `claude` ya puede hacer. Hay que revisarlo antes de F2.6: ver las decisiones pendientes.
-- Riesgo aceptado: el secreto viaja en HTTP sin cifrar por la red privada de Railway, que comparten todos los servicios del proyecto. La única defensa es el secreto, así que en el proyecto solo debe haber servicios propios.
+  - 405 si el método no es el permitido;
+  - 503 si la caché de nonces está llena.
+- Hoy solo existe `GET /salud`, que responde 204. Lanzar `claude -p` llega con F2.6, con los permisos de F1.9 (RS5): ver «Permisos de `claude`». Correrá como `agente`, con `spawn` sin shell, el prompt por stdin y el entorno de `entornoParaClaude` (`servidor/agente/src/entorno-claude.ts`): una lista blanca con una sola credencial de Claude, sin la clave pública, sin `GIT_CONFIG_*` y sin `NODE_OPTIONS`.
+- Riesgo aceptado: `claude` corre con el mismo uid que el servidor y puede leer lo que este tenga en `/proc`. Desde F1.13 ahí no hay nada que sirva para hacerse pasar por la web. Los uids se separan antes de que entre un token de escritura en el contenedor o de que `claude` tenga Bash.
+- Riesgo aceptado: las peticiones viajan en HTTP sin cifrar por la red privada de Railway, que comparten todos los servicios del proyecto. Un servicio ajeno las vería, pero no podría falsificarlas ni repetirlas. En el proyecto solo debe haber servicios propios.
 
 ## Permisos de `claude`
 
 Desde F1.9, la imagen lleva `despliegue/agente/managed-settings.json` en `/etc/claude-code/`, a nombre de root y con permisos 0644. Manda sobre cualquier `settings.json` de la bóveda o de Trantor, y las reglas y los hooks de esos archivos no cuentan. Ver la decisión del 2026-12-06.
 
 - **Qué hace solo.** Lee la bóveda (`/datos/repos/boveda`, que será su directorio de trabajo) y Trantor (`/datos/repos/trantor`), y edita solo la bóveda, fuera de `.git`.
-- **Qué tiene denegado.** Bash, WebFetch, WebSearch, MCP, plugins de mercados y `bypassPermissions`. Tampoco lee fuera de los directorios de trabajo, como `/proc`, `/etc` o `/datos/claude`.
+- **Qué tiene denegado.** Bash, WebFetch, WebSearch, MCP, plugins de mercados y `bypassPermissions`. Tampoco lee fuera de los directorios de trabajo, como `/proc`, `/etc` o `/datos/claude`, y desde F1.13 tiene un `deny` explícito de Edit y Write sobre `/proc` y `/sys`. Falta probar con credencial real que un enlace de la bóveda hacia `/proc` no se lee (`despliegue/agente/tests/prueba-enlace-proc.sh`).
 - **Modo `dontAsk`.** Lo que no está permitido se deniega sin esperar.
 - **Qué pasa por el «sí».** Git, borrar y archivar los hará el servidor, tras el «sí» por voz (F2.6).
 - **`CLAUDE_CONFIG_DIR=/datos/claude`.** Es escribible por `agente`, así que sus ajustes de usuario no cuentan.

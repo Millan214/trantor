@@ -1,38 +1,49 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
 import { ErrorDeConfiguracion, leerConfiguracion } from "../src/configuracion.js";
+import { clavePublicaEnTexto } from "../src/firma.js";
 
-const SECRETO_VALIDO = "a".repeat(21) + "_-" + "Z9".repeat(10);
+const CLAVE = clavePublicaEnTexto(generateKeyPairSync("ed25519").publicKey);
 
-test("con un secreto válido devuelve el puerto fijo y escucha en todas las direcciones", () => {
-  const configuracion = leerConfiguracion({ SECRETO_AGENTE: SECRETO_VALIDO, PORT: "3000" });
-  assert.deepEqual(configuracion, { secreto: SECRETO_VALIDO, puerto: 8090, direccion: "::" });
+test("con una clave pública válida devuelve el puerto fijo y escucha en todas las direcciones", () => {
+  const configuracion = leerConfiguracion({ CLAVE_PUBLICA_WEB: CLAVE, PORT: "3000" });
+  assert.equal(configuracion.puerto, 8090);
+  assert.equal(configuracion.direccion, "::");
+  assert.equal(configuracion.clavePublica.asymmetricKeyType, "ed25519");
 });
 
-test("sin secreto se niega a arrancar", () => {
+test("sin clave pública se niega a arrancar", () => {
   assert.throws(() => leerConfiguracion({}), (error: unknown) => {
-    return error instanceof ErrorDeConfiguracion && error.message.includes("SECRETO_AGENTE");
+    return error instanceof ErrorDeConfiguracion && error.message.includes("CLAVE_PUBLICA_WEB");
   });
 });
 
-test("un secreto vacío cuenta como no puesto", () => {
-  assert.throws(() => leerConfiguracion({ SECRETO_AGENTE: "" }), ErrorDeConfiguracion);
+test("una clave vacía cuenta como no puesta", () => {
+  assert.throws(() => leerConfiguracion({ CLAVE_PUBLICA_WEB: "" }), ErrorDeConfiguracion);
 });
 
-for (const [descripcion, malo] of [
-  ["corto", "zqxw".repeat(10)],
-  ["con espacios", "zqxw ".repeat(10)],
-  ["con comillas", `"${"zqxw".repeat(11)}"`],
-  ["con salto de línea", `${"zqxw".repeat(11)}\n`],
-  ["con caracteres fuera del juego", `${"zqxw".repeat(11)}+/=`],
+for (const [descripcion, mala] of [
+  ["corta", "zqxw".repeat(10)],
+  ["con espacios", `zqxw ${"A".repeat(38)}`],
+  ["con salto de línea", `${CLAVE}\n`],
+  ["toda a ceros", "A".repeat(43)],
 ]) {
-  test(`un secreto ${descripcion} se rechaza sin enseñar su valor`, () => {
-    assert.throws(() => leerConfiguracion({ SECRETO_AGENTE: malo }), (error: unknown) => {
-      return (
-        error instanceof ErrorDeConfiguracion &&
-        error.message.includes("SECRETO_AGENTE") &&
-        !error.message.includes("zqxw")
-      );
+  test(`una clave ${descripcion} se rechaza sin enseñar su valor`, () => {
+    assert.throws(() => leerConfiguracion({ CLAVE_PUBLICA_WEB: mala }), (error: unknown) => {
+      return error instanceof ErrorDeConfiguracion && error.message.includes("CLAVE_PUBLICA_WEB") && !error.message.includes("zqxw");
     });
+  });
+}
+
+for (const variable of ["SECRETO_AGENTE", "CLAVE_PRIVADA_WEB"]) {
+  test(`se niega a arrancar si ${variable} está puesta, sin enseñar su valor`, () => {
+    assert.throws(() => leerConfiguracion({ CLAVE_PUBLICA_WEB: CLAVE, [variable]: "zqxw".repeat(11) }), (error: unknown) => {
+      return error instanceof ErrorDeConfiguracion && error.message.includes(variable) && !error.message.includes("zqxw");
+    });
+  });
+
+  test(`${variable} vacía no impide arrancar`, () => {
+    assert.doesNotThrow(() => leerConfiguracion({ CLAVE_PUBLICA_WEB: CLAVE, [variable]: "" }));
   });
 }

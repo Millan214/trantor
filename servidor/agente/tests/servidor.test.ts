@@ -1,11 +1,16 @@
-import { after, before, test } from "node:test";
+import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { crearServidor } from "../src/servidor.js";
+import { CABECERA_FECHA, CABECERA_FIRMA, CABECERA_NONCE, firmarPeticion } from "../src/firma.js";
 
-const SECRETO = "secreto_de_prueba-".repeat(3);
+const { privateKey: privada, publicKey: publica } = generateKeyPairSync("ed25519");
+const TOPE_NONCES = 5;
+const LIMITE_CUERPO = 1024;
+let ahora = Date.now();
 let servidor: Server;
 let puerto: number;
 
@@ -29,12 +34,23 @@ function pedir(metodo: string, ruta: string, cabeceras: Record<string, string> =
   });
 }
 
-const conSecreto = { authorization: `Bearer ${SECRETO}` };
+function firmadas(metodo: string, ruta: string, cuerpo = "", cambios: { fecha?: number } = {}): Record<string, string> {
+  return firmarPeticion(privada, { metodo, ruta, cuerpo, fecha: cambios.fecha ?? ahora });
+}
+
+function pedirFirmada(metodo: string, ruta: string, cuerpo?: string): Promise<Respuesta> {
+  const longitud: Record<string, string> = cuerpo === undefined ? {} : { "content-length": String(Buffer.byteLength(cuerpo)) };
+  return pedir(metodo, ruta, { ...firmadas(metodo, ruta, cuerpo ?? ""), ...longitud }, cuerpo);
+}
 
 before(async () => {
-  servidor = crearServidor(SECRETO);
+  servidor = crearServidor({ clavePublica: publica, ahora: () => ahora, topeNonces: TOPE_NONCES, limiteCuerpo: LIMITE_CUERPO });
   await new Promise<void>((resolver) => servidor.listen(0, "127.0.0.1", resolver));
   puerto = (servidor.address() as AddressInfo).port;
+});
+
+beforeEach(() => {
+  ahora += 60_000;
 });
 
 after(async () => {
@@ -42,55 +58,109 @@ after(async () => {
   await new Promise<void>((resolver) => servidor.close(() => resolver()));
 });
 
-test("sin cabecera responde 401", async () => {
+test("sin firma responde 401 y dice el esquema", async () => {
   const respuesta = await pedir("GET", "/salud");
   assert.equal(respuesta.codigo, 401);
+  assert.equal(respuesta.cabeceras["www-authenticate"], "Trantor-Ed25519");
 });
 
-test("con un secreto erróneo responde 401", async () => {
-  const respuesta = await pedir("GET", "/salud", { authorization: `Bearer ${"x".repeat(54)}` });
+test("el antiguo Bearer ya no sirve", async () => {
+  const respuesta = await pedir("GET", "/salud", { authorization: `Bearer ${"s".repeat(43)}` });
   assert.equal(respuesta.codigo, 401);
 });
 
-test("sin secreto no dice si la ruta existe", async () => {
+test("sin firma no dice si la ruta existe", async () => {
   const respuesta = await pedir("GET", "/no-existe");
   assert.equal(respuesta.codigo, 401);
 });
 
-test("con el secreto, /salud responde 204", async () => {
-  const respuesta = await pedir("GET", "/salud", conSecreto);
+test("con una petición firmada, /salud responde 204", async () => {
+  const respuesta = await pedirFirmada("GET", "/salud");
   assert.equal(respuesta.codigo, 204);
 });
 
-test("con el secreto, otra ruta responde 404", async () => {
-  const respuesta = await pedir("GET", "/otra", conSecreto);
-  assert.equal(respuesta.codigo, 404);
+test("la firma de otra clave responde 401", async () => {
+  const otra = generateKeyPairSync("ed25519").privateKey;
+  const respuesta = await pedir("GET", "/salud", firmarPeticion(otra, { metodo: "GET", ruta: "/salud", fecha: ahora }));
+  assert.equal(respuesta.codigo, 401);
+});
+
+test("la firma de otra ruta responde 401", async () => {
+  const respuesta = await pedir("GET", "/salud", firmadas("GET", "/otra"));
+  assert.equal(respuesta.codigo, 401);
+});
+
+test("la firma de otro método responde 401", async () => {
+  const respuesta = await pedir("GET", "/salud", firmadas("POST", "/salud"));
+  assert.equal(respuesta.codigo, 401);
+});
+
+test("fuera de la ventana de 30 segundos responde 401", async () => {
+  const antigua = await pedir("GET", "/salud", firmadas("GET", "/salud", "", { fecha: ahora - 30_001 }));
+  const futura = await pedir("GET", "/salud", firmadas("GET", "/salud", "", { fecha: ahora + 30_001 }));
+  const justa = await pedir("GET", "/salud", firmadas("GET", "/salud", "", { fecha: ahora - 30_000 }));
+  assert.equal(antigua.codigo, 401);
+  assert.equal(futura.codigo, 401);
+  assert.equal(justa.codigo, 204);
+});
+
+test("repetir una petición firmada responde 401", async () => {
+  const cabeceras = firmadas("GET", "/salud");
+  assert.equal((await pedir("GET", "/salud", cabeceras)).codigo, 204);
+  assert.equal((await pedir("GET", "/salud", cabeceras)).codigo, 401);
+});
+
+test("cabeceras con otro formato responden 401", async () => {
+  const buenas = firmadas("GET", "/salud");
+  for (const [cabecera, valor] of [
+    [CABECERA_FECHA, "12"],
+    [CABECERA_NONCE, "corto"],
+    [CABECERA_FIRMA, "x".repeat(85)],
+  ] as const) {
+    const respuesta = await pedir("GET", "/salud", { ...buenas, [cabecera]: valor });
+    assert.equal(respuesta.codigo, 401, cabecera);
+  }
+});
+
+test("un cuerpo que pasa del límite responde 413 sin firma válida que lo justifique", async () => {
+  const cuerpo = "x".repeat(LIMITE_CUERPO + 1);
+  const respuesta = await pedir("POST", "/salud", firmadas("POST", "/salud", cuerpo), cuerpo);
+  assert.equal(respuesta.codigo, 413);
+});
+
+test("un cuerpo enviado por trozos que pasa del límite responde 413", async () => {
+  const cuerpo = "x".repeat(LIMITE_CUERPO + 1);
+  const respuesta = await pedir("POST", "/salud", { ...firmadas("POST", "/salud", cuerpo), "transfer-encoding": "chunked" }, cuerpo);
+  assert.equal(respuesta.codigo, 413);
+});
+
+test("con una petición firmada, otra ruta responde 404", async () => {
+  assert.equal((await pedirFirmada("GET", "/otra")).codigo, 404);
 });
 
 test("una consulta no cambia la ruta", async () => {
-  const respuesta = await pedir("GET", "/salud?x=1", conSecreto);
-  assert.equal(respuesta.codigo, 404);
+  assert.equal((await pedirFirmada("GET", "/salud?x=1")).codigo, 404);
 });
 
-test("con el secreto, POST /salud responde 405", async () => {
-  const respuesta = await pedir("POST", "/salud", conSecreto);
+test("con una petición firmada, POST /salud responde 405", async () => {
+  const respuesta = await pedirFirmada("POST", "/salud");
   assert.equal(respuesta.codigo, 405);
   assert.equal(respuesta.cabeceras.allow, "GET");
 });
 
-test("una petición con cuerpo responde 413", async () => {
-  const respuesta = await pedir("GET", "/salud", { ...conSecreto, "content-length": "10" }, "x".repeat(10));
-  assert.equal(respuesta.codigo, 413);
+test("/salud con cuerpo firmado responde 413", async () => {
+  assert.equal((await pedirFirmada("GET", "/salud", "hola")).codigo, 413);
 });
 
-test("ninguna respuesta enseña el secreto", async () => {
-  const respuestas = await Promise.all([
-    pedir("GET", "/salud"),
-    pedir("GET", "/salud", conSecreto),
-    pedir("GET", "/otra", conSecreto),
-    pedir("POST", "/salud", conSecreto),
-  ]);
-  for (const respuesta of respuestas) {
-    assert.ok(!JSON.stringify(respuesta).includes(SECRETO));
+test("con la caché de nonces llena responde 503 sin expulsar ninguno", async () => {
+  const usadas = [];
+  for (let numero = 0; numero < TOPE_NONCES; numero += 1) {
+    const cabeceras = firmadas("GET", "/salud");
+    usadas.push(cabeceras);
+    assert.equal((await pedir("GET", "/salud", cabeceras)).codigo, 204);
   }
+  assert.equal((await pedirFirmada("GET", "/salud")).codigo, 503);
+  assert.equal((await pedir("GET", "/salud", usadas[0] ?? {})).codigo, 401);
+  ahora += 30_001;
+  assert.equal((await pedirFirmada("GET", "/salud")).codigo, 204);
 });
