@@ -39,6 +39,11 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 - El contenedor del agente arranca como root solo para preparar el volumen y sincronizar los repositorios. Después hace `exec gosu agente tini -- …`, y no queda ningún proceso root ni ningún programa setuid en la imagen (RS6). No lleva `USER` en el Dockerfile: Railway monta el volumen como root y hace falta el `chown` del arranque. Tampoco `RAILWAY_RUN_UID`.
 - El arranque se niega a seguir si Railway anuncia un dominio público o un proxy TCP (`RAILWAY_PUBLIC_DOMAIN`, `RAILWAY_TCP_PROXY_DOMAIN`).
 - La imagen del agente se construye desde la raíz del repositorio con `despliegue/agente/Dockerfile`. El `.dockerignore` de la raíz es una lista blanca.
+- La configuración de cada servicio vive en sus ajustes y variables de Railway, que solo cambia la persona. En el repositorio no hay `railway.json` ni Infrastructure as Code (decisión del 2026-12-06). La tabla de abajo describe la configuración, pero no la aplica. Si no coincide con Railway, manda Railway y hay que corregir la tabla.
+
+| Servicio | Construcción | Root Directory | Watch paths | Reinicio | Dominios | Volumen | Variables |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| agente | `RAILWAY_DOCKERFILE_PATH=despliegue/agente/Dockerfile` | vacío (raíz del repositorio) | `/despliegue/agente/**`, `/servidor/agente/**` | On Failure | ninguno, ni proxy TCP | `/datos` | `CLAUDE_CODE_OAUTH_TOKEN` (o `ANTHROPIC_API_KEY` de respaldo), `GITHUB_TOKEN_LECTURA`, `SECRETO_AGENTE` |
 - Acceso a GitHub con tokens de grano fino: uno de solo lectura para los repositorios buenos y, cuando haga falta escribir, otro que solo escribe en los repositorios aparte. Sin GitHub Pro.
 - Lo dicho sobre contenedores y volúmenes viene de extractos de búsqueda, sin abrir la documentación completa. Compruébalo antes de basar código en ello.
 
@@ -90,7 +95,7 @@ servidor/     servidor web y servidor interno del agente (agente/src, agente/tes
 web/          PWA
 escritorio/   app Tauri
 reloj/        app Kotlin (al final)
-despliegue/   imagen, configuración de Railway y scripts
+despliegue/   imágenes, scripts de arranque y sus pruebas
 docs/         documentación (specs/, investigacion/, consejo/, visual/)
 ```
 
