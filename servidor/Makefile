@@ -1,4 +1,4 @@
-PIEZAS := $(wildcard agente)
+PIEZAS := $(wildcard agente web)
 
 .PHONY: test lint
 
