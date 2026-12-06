@@ -1,10 +1,11 @@
 # Cambios
 
-## Sin publicar
+## v0.5.1 - 2026-12-06
 
 - Quitadas las reglas `Write(ruta)` de los ajustes gestionados: Claude Code no las admite y `Edit(ruta)` ya cubre Write (F1.13, RS5).
 - La prueba del enlace hacia `/proc` falla si Claude Code avisa de una regla que no aplica (F1.13).
 - `make lint` funciona desde Git Bash, y la guía de nuevo PC admite cualquier ruta.
+- La guía de nuevo PC oculta el token al pegarlo y pide borrar la clave privada del USB al copiarla.
 
 ## v0.5.0 - 2026-12-06
 
