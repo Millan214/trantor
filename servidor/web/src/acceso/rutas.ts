@@ -2,11 +2,11 @@ import fastifyRateLimit from "@fastify/rate-limit";
 import type { FastifyReply } from "fastify";
 import type { Aplicacion } from "../aplicacion.js";
 import { responderError } from "../errores.js";
-import type { AlmacenDeDispositivos, Dispositivo } from "./almacen.js";
+import { caducaEn } from "./almacen.js";
+import type { Dispositivo } from "./almacen.js";
 import { COOKIE_SESION, borrarCookie, crearGuardia, ponerCookie, vidaRestanteEnSegundos } from "./guardia.js";
 import type { Guardia, OpcionesDeGuardia } from "./guardia.js";
 import type { Registro } from "./registro.js";
-import { VIDA_MS } from "./tokens.js";
 
 export interface OpcionesDeAcceso extends OpcionesDeGuardia {
   emparejamientoLibreHasta: number | null;
@@ -45,7 +45,7 @@ export function dispositivoPublico(dispositivo: Dispositivo, actual: boolean): D
     nombre: dispositivo.nombre,
     creado: new Date(dispositivo.creado).toISOString(),
     ultimoUso: new Date(dispositivo.ultimoUso).toISOString(),
-    caduca: new Date(dispositivo.creado + VIDA_MS).toISOString(),
+    caduca: new Date(caducaEn(dispositivo)).toISOString(),
     actual,
   };
 }

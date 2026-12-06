@@ -39,6 +39,10 @@ function protegida(ruta: string): boolean {
   return ruta === "/api" || ruta.startsWith("/api/") || ruta === "/ws";
 }
 
+export function esRutaProtegida(peticion: FastifyRequest): boolean {
+  return protegida(rutaDe(peticion.url)) || protegida(peticion.routeOptions.url ?? "");
+}
+
 export function vidaRestanteEnSegundos(dispositivo: Dispositivo, ahora: number): number {
   return Math.max(0, Math.floor((dispositivo.creado + VIDA_MS - ahora) / 1000));
 }
@@ -55,14 +59,14 @@ export function crearGuardia(opciones: OpcionesDeGuardia): Guardia {
   const { almacen, registro } = opciones;
 
   async function vigilar(peticion: FastifyRequest, respuesta: FastifyReply): Promise<FastifyReply | undefined> {
-    const ruta = rutaDe(peticion.url);
-    if (!protegida(ruta)) return undefined;
+    if (!esRutaProtegida(peticion)) return undefined;
     if (!identidadValida(peticion.headers, opciones.usuarioTailscale)) {
       await registro.anotar("identidad-rechazada", {}, opciones.ahora());
       return responderError(respuesta, "identidad");
     }
     const cambiaEstado = !SEGUROS.has(peticion.method);
-    if ((cambiaEstado || ruta === "/ws") && peticion.headers.origin !== opciones.origenWeb) {
+    const esSocket = peticion.routeOptions.url === "/ws" || rutaDe(peticion.url) === "/ws";
+    if ((cambiaEstado || esSocket) && peticion.headers.origin !== opciones.origenWeb) {
       await registro.anotar("origen-rechazado", {}, opciones.ahora());
       return responderError(respuesta, "origen");
     }

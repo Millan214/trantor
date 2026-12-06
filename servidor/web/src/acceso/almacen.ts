@@ -10,7 +10,7 @@ export class ErrorDeAlmacen extends Error {}
 
 export const MAXIMO_ACTIVOS = 20;
 const ARCHIVO = "dispositivos.json";
-const MAXIMO_GUARDADOS = 1000;
+export const MAXIMO_GUARDADOS = 1000;
 const HORA_MS = 60 * 60 * 1000;
 const PURGA_MS = 30 * 24 * HORA_MS;
 const HASH = /^[0-9a-f]{64}$/;
@@ -92,11 +92,21 @@ function analizar(texto: string): Dispositivo[] {
   return dispositivos.map(copia);
 }
 
+function finDe(dispositivo: Dispositivo): number {
+  return dispositivo.baja === null ? caducaEn(dispositivo) : dispositivo.baja.fecha;
+}
+
 function purgar(dispositivos: Dispositivo[], ahora: number): Dispositivo[] {
-  return dispositivos.filter((dispositivo) => {
-    const fin = dispositivo.baja === null ? caducaEn(dispositivo) : dispositivo.baja.fecha;
-    return ahora - fin <= PURGA_MS;
-  });
+  const recientes = dispositivos.filter((dispositivo) => ahora - finDe(dispositivo) <= PURGA_MS);
+  const sobrantes = recientes.length - MAXIMO_GUARDADOS;
+  if (sobrantes <= 0) return recientes;
+  const fuera = new Set(
+    recientes
+      .filter((dispositivo) => !vigente(dispositivo, ahora))
+      .sort((a, b) => finDe(a) - finDe(b))
+      .slice(0, sobrantes),
+  );
+  return recientes.filter((dispositivo) => !fuera.has(dispositivo));
 }
 
 export class AlmacenDeDispositivos {

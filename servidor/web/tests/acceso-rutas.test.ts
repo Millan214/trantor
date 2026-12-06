@@ -89,7 +89,6 @@ test("con la cookie, GET /api/sesion dice qué dispositivo es", async () => {
   assert.equal(respuesta.statusCode, 200);
   const { dispositivo } = respuesta.json();
   assert.equal(dispositivo.nombre, "Móvil");
-  assert.equal(dispositivo.caduca, new Date(INICIO + VIDA_MS).toISOString());
   assert.equal(dispositivo.hash, undefined);
 });
 
@@ -265,4 +264,42 @@ test("el registro pide sesión", async () => {
 test("las rutas de /api no se guardan en caché", async () => {
   const respuesta = await pedir(entorno.aplicacion, { url: "/api/sesion" });
   assert.equal(respuesta.headers["cache-control"], "no-store");
+});
+
+for (const url of ["/%61pi/emparejar", "/%41pi/emparejar", "/a%70i/emparejar", "/api/empareja%72"]) {
+  test(`la guardia no se salta con la ruta codificada ${url}`, async () => {
+    const respuesta = await entorno.aplicacion.inject({ method: "POST", url, headers: { "content-type": "application/json" }, payload: "{\"nombre\":\"intruso\"}" });
+    assert.notEqual(respuesta.statusCode, 201);
+    assert.equal(respuesta.headers["set-cookie"], undefined);
+    assert.equal(entorno.almacen.activos(INICIO).length, 0);
+  });
+}
+
+for (const url of ["//api/emparejar", "/api;x/emparejar", "/api/emparejar;x", "/API/emparejar"]) {
+  test(`una variante de la ruta ${url} no empareja`, async () => {
+    const respuesta = await entorno.aplicacion.inject({ method: "POST", url, headers: { "content-type": "application/json" }, payload: "{\"nombre\":\"intruso\"}" });
+    assert.notEqual(respuesta.statusCode, 201);
+    assert.equal(entorno.almacen.activos(INICIO).length, 0);
+  });
+}
+
+test("una ruta de /api codificada tampoco se guarda en caché", async () => {
+  const respuesta = await pedir(entorno.aplicacion, { url: "/%61pi/sesion" });
+  assert.equal(respuesta.headers["cache-control"], "no-store");
+});
+
+test("la caducidad que se enseña tiene en cuenta la inactividad", async () => {
+  const token = await emparejarPrimero(entorno);
+  const { dispositivo } = (await pedir(entorno.aplicacion, { url: "/api/sesion", sesion: token })).json();
+  assert.equal(dispositivo.caduca, new Date(INICIO + INACTIVIDAD_MS).toISOString());
+});
+
+test("si no se puede escribir el registro, el emparejamiento sigue y el suceso sale por stdout", async () => {
+  const { rm: borrar, mkdir: crearCarpeta } = await import("node:fs/promises");
+  await borrar(join(entorno.carpeta, "registro.jsonl"), { force: true });
+  await crearCarpeta(join(entorno.carpeta, "registro.jsonl"));
+  const respuesta = await pedir(entorno.aplicacion, { url: "/api/emparejar", cuerpo: { nombre: "Móvil" } });
+  assert.equal(respuesta.statusCode, 201);
+  assert.ok(tokenDe(respuesta));
+  assert.ok(entorno.salida.some((linea) => linea.includes("\"evento\":\"emparejado\"")));
 });

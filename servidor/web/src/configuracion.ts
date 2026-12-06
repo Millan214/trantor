@@ -23,6 +23,7 @@ const SOCKET = /^(\/[A-Za-z0-9._-]+)+$/;
 const URL_AGENTE = /^http:\/\/(?:[a-z][a-z0-9-]{0,62}\.railway\.internal|127\.0\.0\.1|localhost):([1-9]\d{0,4})$/;
 const ORIGEN = /^(?:https:\/\/[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63})+|http:\/\/(?:localhost|127\.0\.0\.1):[1-9]\d{0,4})$/;
 const FECHA = /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
+const RAILWAY = ["RAILWAY_ENVIRONMENT", "RAILWAY_ENVIRONMENT_NAME", "RAILWAY_PROJECT_ID", "RAILWAY_SERVICE_ID"];
 const PROHIBIDAS = ["SECRETO_AGENTE", "CLAVE_PUBLICA_WEB", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "GH_TOKEN", "TS_AUTHKEY"];
 
 function obligatoria(entorno: Record<string, string | undefined>, variable: string, explicacion: string): string {
@@ -40,8 +41,15 @@ function comprobarProhibidas(entorno: Record<string, string | undefined>): void 
   }
 }
 
+function enRailway(entorno: Record<string, string | undefined>): boolean {
+  return RAILWAY.some((variable) => (entorno[variable] ?? "") !== "");
+}
+
 function leerEscucha(entorno: Record<string, string | undefined>): Escucha {
   const ruta = entorno.SOCKET_WEB ?? "";
+  if (ruta === "" && enRailway(entorno)) {
+    throw new ErrorDeConfiguracion("en Railway la web solo escucha en un socket Unix: falta SOCKET_WEB");
+  }
   if (ruta === "") return { tipo: "tcp", direccion: DIRECCION, puerto: PUERTO };
   const segmentos = ruta.split("/").slice(1);
   if (ruta.length > MAXIMO_SOCKET || !SOCKET.test(ruta) || segmentos.some((segmento) => segmento === "." || segmento === "..")) {

@@ -5,6 +5,7 @@ import fastifyStatic from "@fastify/static";
 import type { Writable } from "node:stream";
 import type { AlmacenDeDispositivos } from "./acceso/almacen.js";
 import type { Registro } from "./acceso/registro.js";
+import { esRutaProtegida } from "./acceso/guardia.js";
 import { instalarAcceso } from "./acceso/rutas.js";
 import { cabecerasDeSeguridad } from "./cabeceras.js";
 import type { Catalogo } from "./catalogo.js";
@@ -55,7 +56,7 @@ export async function crearAplicacion(opciones: OpcionesDeAplicacion): Promise<A
 
   aplicacion.addHook("onSend", async (peticion, respuesta, cuerpo) => {
     respuesta.headers(cabeceras);
-    if (peticion.url.startsWith("/api/")) respuesta.header("cache-control", "no-store");
+    if (esRutaProtegida(peticion)) respuesta.header("cache-control", "no-store");
     return cuerpo;
   });
 

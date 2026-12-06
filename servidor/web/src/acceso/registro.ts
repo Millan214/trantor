@@ -14,7 +14,7 @@ export const EVENTOS = [
   "identidad-rechazada",
   "origen-rechazado",
 ] as const;
-export const DETALLES = ["primero", "libre", "aprobado", "propio", "otro", "codigo", "caducada", "decision"] as const;
+export const DETALLES = ["primero", "libre", "aprobado", "propio", "otro", "codigo", "decision"] as const;
 export const MAXIMO_VISIBLES = 50;
 
 export type Evento = (typeof EVENTOS)[number];
@@ -26,6 +26,7 @@ export interface Suceso {
   dispositivo?: string;
   nombre?: string;
   detalle?: Detalle;
+  suprimidos?: number;
 }
 
 export interface DatosDeSuceso {
@@ -41,16 +42,19 @@ export interface OpcionesDeRegistro {
 
 const ARCHIVO = "registro.jsonl";
 const LIMITE_BYTES = 1024 * 1024;
+const PAUSA_DE_RECHAZOS_MS = 60_000;
+const RECHAZOS: ReadonlySet<Evento> = new Set(["identidad-rechazada", "origen-rechazado"]);
 const FECHA_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 function sucesoValido(valor: unknown): valor is Suceso {
   if (typeof valor !== "object" || valor === null || Array.isArray(valor)) return false;
-  const { fecha, evento, dispositivo, nombre, detalle, ...resto } = valor as Record<string, unknown>;
+  const { fecha, evento, dispositivo, nombre, detalle, suprimidos, ...resto } = valor as Record<string, unknown>;
   return (
     Object.keys(resto).length === 0 && typeof fecha === "string" && FECHA_ISO.test(fecha) && EVENTOS.includes(evento as Evento) &&
     (dispositivo === undefined || (typeof dispositivo === "string" && FORMATO_ID.test(dispositivo))) &&
     (nombre === undefined || (typeof nombre === "string" && sanearNombre(nombre) === nombre)) &&
-    (detalle === undefined || DETALLES.includes(detalle as Detalle))
+    (detalle === undefined || DETALLES.includes(detalle as Detalle)) &&
+    (suprimidos === undefined || (Number.isSafeInteger(suprimidos) && (suprimidos as number) > 0))
   );
 }
 
@@ -70,6 +74,7 @@ function leerSucesos(texto: string | null): Suceso[] {
 
 export class Registro {
   private cola: Promise<unknown> = Promise.resolve();
+  private readonly rechazos = new Map<Evento, { ultimo: number; suprimidos: number }>();
 
   private constructor(
     private readonly ruta: string,
@@ -97,25 +102,42 @@ export class Registro {
     if (datos.dispositivo !== undefined && FORMATO_ID.test(datos.dispositivo)) suceso.dispositivo = datos.dispositivo;
     if (datos.nombre !== undefined) suceso.nombre = sanearNombre(datos.nombre);
     if (datos.detalle !== undefined) suceso.detalle = datos.detalle;
+    if (RECHAZOS.has(evento)) {
+      const anterior = this.rechazos.get(evento);
+      if (anterior !== undefined && ahora - anterior.ultimo < PAUSA_DE_RECHAZOS_MS) {
+        anterior.suprimidos += 1;
+        return Promise.resolve();
+      }
+      if (anterior !== undefined && anterior.suprimidos > 0) suceso.suprimidos = anterior.suprimidos;
+      this.rechazos.set(evento, { ultimo: ahora, suprimidos: 0 });
+    }
     const linea = `${JSON.stringify(suceso)}\n`;
     const tarea = async (): Promise<void> => {
-      const bytes = Buffer.byteLength(linea, "utf8");
-      if (this.tamano > 0 && this.tamano + bytes > this.opciones.limiteBytes) {
-        await rename(this.ruta, `${this.ruta}.1`);
-        this.tamano = 0;
-      }
-      const archivo = await open(this.ruta, ESCRIBIR_AL_FINAL, 0o600);
       try {
-        await archivo.writeFile(linea, "utf8");
-      } finally {
-        await archivo.close();
+        await this.escribir(linea);
+      } catch (error) {
+        this.opciones.salida(`acceso: aviso: no se pudo escribir ${ARCHIVO} (${(error as NodeJS.ErrnoException).code ?? "desconocido"})\n`);
       }
-      this.tamano += bytes;
       this.recientes = [...this.recientes, suceso].slice(-MAXIMO_VISIBLES);
       this.opciones.salida(`acceso: ${linea}`);
     };
     const resultado = this.cola.then(tarea, tarea);
     this.cola = resultado.catch(() => undefined);
     return resultado;
+  }
+
+  private async escribir(linea: string): Promise<void> {
+    const bytes = Buffer.byteLength(linea, "utf8");
+    if (this.tamano > 0 && this.tamano + bytes > this.opciones.limiteBytes) {
+      await rename(this.ruta, `${this.ruta}.1`);
+      this.tamano = 0;
+    }
+    const archivo = await open(this.ruta, ESCRIBIR_AL_FINAL, 0o600);
+    try {
+      await archivo.writeFile(linea, "utf8");
+    } finally {
+      await archivo.close();
+    }
+    this.tamano += bytes;
   }
 }

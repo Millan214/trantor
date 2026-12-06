@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AlmacenDeDispositivos, ErrorDeAlmacen, MAXIMO_ACTIVOS } from "../src/acceso/almacen.js";
+import { AlmacenDeDispositivos, ErrorDeAlmacen, MAXIMO_ACTIVOS, MAXIMO_GUARDADOS } from "../src/acceso/almacen.js";
 import { INACTIVIDAD_MS, VIDA_MS, hashDeToken } from "../src/acceso/tokens.js";
 
 const HORA = 60 * 60 * 1000;
@@ -165,4 +165,39 @@ test("no acepta una carpeta que cualquiera puede escribir", async () => {
   const { chmod } = await import("node:fs/promises");
   await chmod(abierta, 0o777);
   await assert.rejects(AlmacenDeDispositivos.abrir(abierta), ErrorDeAlmacen);
+});
+
+test("no acepta una carpeta que puede escribir el grupo", async () => {
+  const abierta = join(carpeta, "grupo");
+  await mkdir(abierta);
+  const { chmod } = await import("node:fs/promises");
+  await chmod(abierta, 0o770);
+  await assert.rejects(AlmacenDeDispositivos.abrir(abierta), ErrorDeAlmacen);
+});
+
+test("no acepta una carpeta de otro usuario", async () => {
+  const ajena = join(carpeta, "ajena");
+  await mkdir(ajena, { mode: 0o700 });
+  const { chown } = await import("node:fs/promises");
+  await chown(ajena, 12345, 12345);
+  await assert.rejects(AlmacenDeDispositivos.abrir(ajena), ErrorDeAlmacen);
+});
+
+test("al escribir recorta las bajas más antiguas para no pasar del tope de carga", async () => {
+  const bajas = Array.from({ length: MAXIMO_GUARDADOS }, (_, indice) => ({
+    id: `${String(indice).padStart(6, "0")}${"A".repeat(16)}`,
+    nombre: `d${indice}`,
+    hash: indice.toString(16).padStart(64, "0"),
+    creado: INICIO + indice,
+    ultimoUso: INICIO + indice,
+    baja: { fecha: INICIO + indice, motivo: "revocado" },
+  }));
+  await writeFile(archivo(), JSON.stringify({ version: 1, dispositivos: bajas }), { mode: 0o600 });
+  const almacen = await AlmacenDeDispositivos.abrir(carpeta);
+  assert.ok((await almacen.crear("nuevo", INICIO + MAXIMO_GUARDADOS)) !== null);
+  const guardados = JSON.parse(await readFile(archivo(), "utf8")).dispositivos as { nombre: string }[];
+  assert.equal(guardados.length, MAXIMO_GUARDADOS);
+  assert.equal(guardados.some((dispositivo) => dispositivo.nombre === "d0"), false);
+  assert.ok(guardados.some((dispositivo) => dispositivo.nombre === "nuevo"));
+  await AlmacenDeDispositivos.abrir(carpeta);
 });

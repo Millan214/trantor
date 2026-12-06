@@ -145,3 +145,9 @@ for (const variable of [
     rechaza({ ...BASE, [variable]: "zqxw-secreto" }, variable, "zqxw");
   });
 }
+
+test("en Railway se niega a escuchar por TCP: exige SOCKET_WEB", () => {
+  rechaza({ ...BASE, RAILWAY_ENVIRONMENT_NAME: "production" }, "SOCKET_WEB");
+  const configuracion = leerConfiguracion({ ...BASE, RAILWAY_ENVIRONMENT_NAME: "production", SOCKET_WEB: "/run/web/web.sock" }, AHORA);
+  assert.equal(configuracion.escucha.tipo, "socket");
+});

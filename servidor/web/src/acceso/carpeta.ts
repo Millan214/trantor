@@ -11,7 +11,9 @@ export async function comprobarCarpeta(carpeta: string): Promise<void> {
   }
   const estado = await lstat(carpeta);
   if (!estado.isDirectory()) throw new ErrorDeCarpeta("la carpeta de datos de la web no es una carpeta real");
-  if ((estado.mode & 0o002) !== 0) throw new ErrorDeCarpeta("la carpeta de datos de la web la puede escribir cualquiera");
+  if ((estado.mode & 0o022) !== 0) throw new ErrorDeCarpeta("la carpeta de datos de la web la pueden escribir otros usuarios");
+  const uid = process.getuid?.();
+  if (uid !== undefined && estado.uid !== uid) throw new ErrorDeCarpeta("la carpeta de datos de la web es de otro usuario");
 }
 
 export async function leerSinEnlaces(ruta: string): Promise<string | null> {
