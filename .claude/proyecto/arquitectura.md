@@ -95,6 +95,22 @@ Desde F1.9, la imagen lleva `despliegue/agente/managed-settings.json` en `/etc/c
   - Una prueba con credencial real comprobará que se deniegan Bash, Edit fuera de la bóveda, la lectura de `/proc` y un enlace simbólico de la bóveda hacia fuera.
   - La skill y los agentes de la bóveda siguen cargando su texto como contexto (RS9). Por eso `Agent` y `Skill` están en `deny`.
 
+## Memoria (RF11)
+
+Desde F1.12, la memoria es un archivo por conversación en `03 Resources/Memoria/AAAA-MM/` de la bóveda. El formato está en el `README.md` de esa carpeta, y Giskard en local escribe igual siguiendo el `CLAUDE.md` de la bóveda. No hay índice, porque fusionarlo entre casa y Railway daría conflictos: lo arma quien lee.
+
+- **`servidor/agente/src/memoria/`** es un módulo puro, sin rutas HTTP ni git, que recibe la raíz de la bóveda.
+  - `construirEntrada` valida, sanea y rechaza secretos. El nombre del archivo lo genera el servidor, nunca el modelo.
+  - `escribirEntrada` crea la carpeta del mes y escribe con `wx`, sin sobrescribir ni seguir enlaces.
+  - `leerMemoria` lee de la más reciente a la más antigua. Salta enlaces, archivos de más de 4 KB, inválidos o con secretos, y anota el motivo sin el contenido.
+  - `armarContexto` pone delante un aviso fijo de que son datos y no órdenes. Envuelve cada entrada en `<memoria-dato-<nonce>>`, con un nonce aleatorio por llamada, neutraliza esa etiqueta dentro del texto y recorta al presupuesto empezando por lo más antiguo (RS9).
+- **El filtro de secretos (RS4)** busca patrones de tokens de GitHub, Anthropic, AWS y Slack, claves privadas, `Bearer` y tiras largas que parecen aleatorias. Tendrá falsos negativos. La persona ve la memoria en los diffs de la bóveda.
+- **Riesgo aceptado (RS9).** Un texto leído en una conversación puede acabar resumido en la memoria y volver en la siguiente. El aviso, el nonce, el presupuesto pequeño y la revisión en git lo reducen, pero no lo eliminan.
+- **Pendiente para F2.6.**
+  - Leer la memoria al empezar y escribirla al acabar cada conversación.
+  - Hacer el commit y el push donde se decida.
+  - Quién la escribe en Railway, el modelo con Write o el servidor, está en las decisiones pendientes.
+
 ## Copias y recuperación (RS7)
 
 Desde F1.10. Análisis en `docs/investigacion/2026-12-06-copias-de-la-boveda.md`.

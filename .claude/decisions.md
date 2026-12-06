@@ -49,6 +49,12 @@ Cada decisión con su fecha y su porqué. Las de diseño importantes pasan antes
 - **Voz.** ¿Dónde corre la transcripción (propuesta: Whisper local)? ¿Qué motor local respalda a ElevenLabs (propuesta: Piper)?
 - **Dónde vive la pieza de fusión y redespliegue (RS2).** Propuesta: un repositorio aparte que Giskard no pueda modificar.
 - **Cómo escribe el agente en la bóveda (F2.6).** ¿La pieza de RS2 fusiona las notas del repositorio aparte sin preguntar, o el agente escribe directamente en `boveda` con las copias de RS7 como protección?
+- **Quién escribe la memoria en Railway (RF11, RS4, RS5, RS9).** Hay dos opciones:
+  - **(a)** El modelo la escribe con Write siguiendo el `README.md` de `03 Resources/Memoria`, y la lectura descarta lo que no cumpla.
+  - **(b)** El modelo devuelve un resumen estructurado y lo escribe el servidor con `servidor/agente/src/memoria/`. En ese caso se añade `Edit` y `Write` sobre `03 Resources/Memoria/**` a `deny` en `managed-settings.json`.
+
+  `planner` propone (b): el filtro de secretos y el formato se aplican antes de escribir, y el modelo no puede reescribir memorias antiguas. Cambia la decisión de permisos del 2026-12-06. El módulo de F1.12 sirve para las dos opciones. Hay que decidirlo antes de F2.6, junto con dónde escribe el agente.
+- **Cuándo se guarda la memoria (RF11).** ¿Cada conversación, o solo cuando lo pides? ¿Hace falta poder decir «no recuerdes esto»?
 - **Separar el servidor interno de `claude` antes de F2.6 (RS6, RS9).** Hoy el servidor corre como `agente`, y `claude` también correrá como `agente`. Así, `claude` podrá leer `SECRETO_AGENTE` en `/proc/<pid>/environ` del servidor. ¿Merece la pena correr el servidor con otro uid, o pasarle el secreto en un archivo 0400 que `agente` no pueda leer? Lo señaló `/revisar-seguridad` en F1.8. Desde la decisión de permisos del 2026-12-06 hay que separarlos antes de F2.6 (paso F1.13); solo queda abierto cómo.
 - **App de escritorio.** Diseño más allá de que Tauri cargue la PWA.
 - **Reloj.** Modelo concreto y alcance de la app Kotlin.
