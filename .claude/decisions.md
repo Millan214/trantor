@@ -28,12 +28,27 @@ Cada decisión con su fecha y su porqué. Las de diseño importantes pasan antes
   - esa guarda se ampliará a lo que Railway inyecta (ruta del volumen, nombre del servicio, rama) cuando se compruebe qué variables existen.
 
   Infrastructure as Code en un repositorio aparte, aplicado a mano, se revisará cuando se decida dónde vive la pieza de RS2, cuando cubra la ruta del Dockerfile o antes de llegar a tres servicios. Análisis en `docs/decisiones/2026-12-06-configuracion-de-railway.md` y `docs/investigacion/2026-12-06-railway-infraestructura-como-codigo.md`.
+- **2026-12-06. Permisos del agente en Railway: sin Bash y con ajustes gestionados en la imagen (RS5, RS2, RS6, RS9).** Elegida la opción C del consejo, como se recomendó.
+  - **Ajustes gestionados.** `despliegue/agente/managed-settings.json` se copia a `/etc/claude-code/` como root y 0644. Lleva `allowManagedPermissionRulesOnly`, `allowManagedHooksOnly`, `disableBypassPermissionsMode: "disable"` y `dontAsk`: lo no permitido se deniega sin esperar.
+  - **Qué hace solo.** Read, Glob y Grep en la bóveda y en Trantor; Edit y Write solo en la bóveda.
+  - **Qué tiene denegado.** Bash, WebFetch, WebSearch y MCP, y leer `/proc/**`, `/datos/claude/**` y `/etc/**`.
+  - **Qué pasa por el «sí».** Git, borrar y archivar los ejecuta el servidor tras el «sí» por voz, y deniega por defecto. Fusionar y desplegar ya son imposibles: `claude` no tiene credencial de GitHub.
+  - **Sin hooks por ahora.** Quien respondiera «sí» sería código que Giskard puede reescribir (RS2).
+
+  Porqué: sin Bash, las reglas por ruta son una frontera real, y no depende de un sandbox que nadie ha probado en Railway. Además, no cuesta nada. Condiciones:
+  - una prueba comprueba, como `agente`, que el archivo no se puede escribir y que Bash, Edit fuera de la bóveda y leer `/proc` se deniegan;
+  - `despliegue/**` y `servidor/agente/**` pasan a `ask` en `.claude/settings.json`;
+  - los ajustes de usuario de `CLAUDE_CONFIG_DIR=/datos/claude` no cuentan, porque los puede escribir `agente`;
+  - antes de F2.6 se separa el uid del servidor interno del de `claude` (F1.13), porque la herramienta Read no está en el sandbox;
+  - el «sí» lo pide el servidor, con un resumen que genera él mismo y no el modelo (RS9). Vale para una sola acción, caduca, se registra (RS8) y entra por la sesión de la PWA (RS3). Nada que `claude` pueda leer sirve para aprobar.
+
+  Se revisa en F3.4, cuando RF6 necesite Bash. Entonces habrá que probar el sandbox en Railway y no aceptar el modo débil antes de separar uids. También se añadirán `CODEOWNERS` y la regla de RS1 sobre las rutas de permisos, y se moverá la imagen si así se decide dónde vive la pieza de RS2. Análisis en `docs/decisiones/2026-12-06-permisos-del-agente.md` y `docs/investigacion/2026-12-06-permisos-claude-code-no-interactivo.md`.
 
 ## Pendientes
 
 - **Voz.** ¿Dónde corre la transcripción (propuesta: Whisper local)? ¿Qué motor local respalda a ElevenLabs (propuesta: Piper)?
 - **Dónde vive la pieza de fusión y redespliegue (RS2).** Propuesta: un repositorio aparte que Giskard no pueda modificar.
 - **Cómo escribe el agente en la bóveda (F2.6).** ¿La pieza de RS2 fusiona las notas del repositorio aparte sin preguntar, o el agente escribe directamente en `boveda` con las copias de RS7 como protección?
-- **Separar el servidor interno de `claude` antes de F2.6 (RS6, RS9).** Hoy el servidor corre como `agente`, y `claude` también correrá como `agente`. Así, `claude` podrá leer `SECRETO_AGENTE` en `/proc/<pid>/environ` del servidor. ¿Merece la pena correr el servidor con otro uid, o pasarle el secreto en un archivo 0400 que `agente` no pueda leer? Lo señaló `/revisar-seguridad` en F1.8.
+- **Separar el servidor interno de `claude` antes de F2.6 (RS6, RS9).** Hoy el servidor corre como `agente`, y `claude` también correrá como `agente`. Así, `claude` podrá leer `SECRETO_AGENTE` en `/proc/<pid>/environ` del servidor. ¿Merece la pena correr el servidor con otro uid, o pasarle el secreto en un archivo 0400 que `agente` no pueda leer? Lo señaló `/revisar-seguridad` en F1.8. Desde la decisión de permisos del 2026-12-06 hay que separarlos antes de F2.6 (paso F1.13); solo queda abierto cómo.
 - **App de escritorio.** Diseño más allá de que Tauri cargue la PWA.
 - **Reloj.** Modelo concreto y alcance de la app Kotlin.
