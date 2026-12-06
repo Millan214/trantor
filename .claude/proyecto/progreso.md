@@ -16,7 +16,7 @@ Servidor, bóveda, repositorios, autenticación y secretos bien puestos desde el
 - [x] **F1.4** · mixto · Desplegar el servidor en Railway con volumen y Claude Code en la imagen. · 2026-12-06: contenedor `despliegue/agente` desde `master` (v0.1.0), sin dominio público, volumen `/datos` persistente y `claude -p` como `agente` con el token de suscripción. Queda medir la RAM real y anotarla en `costes.md`.
 - [x] **F1.5** · mixto · Clonar la bóveda y los repositorios en el volumen, con un token de grano fino de solo lectura. (RS4) · 2026-12-06: desde v0.2.0 el arranque clona o actualiza `boveda` y `trantor` en `/datos/repos` con `GITHUB_TOKEN_LECTURA` (Contents de solo lectura, 90 días), que solo existe durante el arranque; comprobado en los logs de Railway. Renovar el token antes de que caduque.
 - [x] **F1.6** · tú · Configurar el límite de uso duro de Railway. (RS8) · 2026-12-06: límite duro puesto en Workspace Settings → Usage antes de dejar el agente encendido.
-- [ ] **F1.7** · mixto · Poner autenticación y variables de entorno antes de exponer nada. (RS3, RS4)
+- [ ] **F1.7** · mixto · Poner autenticación y variables de entorno antes de exponer nada. (RS3, RS4) · 2026-12-06: acceso decidido y probado en Railway (Tailscale, sin nada público). Falta activar el 2FA en GitHub y Railway, y montar Tailscale y los tokens por dispositivo en el servicio web cuando exista (F2.2).
 - [ ] **F1.8** · agentes · Ejecutar el agente sin root y en un servicio separado de la web. (RS6)
 - [ ] **F1.9** · mixto · Definir los permisos del agente: qué hace solo y qué exige confirmación. (RS5)
 - [ ] **F1.10** · mixto · Configurar las copias de seguridad de la bóveda. (RS7)
