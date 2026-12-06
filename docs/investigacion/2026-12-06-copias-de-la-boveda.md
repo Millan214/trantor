@@ -35,7 +35,7 @@ Así que el plan para cuando falle el volumen es, sobre todo, un procedimiento d
 
 ## Sin comprobar
 
-- **Qué planes de Railway tienen copias de volumen.** La página de copias no lo dice. Un hilo de Central Station dice que restaurar requiere Pro. Mira la pestaña Backups.
+- ~~**Qué planes de Railway tienen copias de volumen.**~~ Comprobado el 2026-12-06: la mutación `volumeInstanceBackupScheduleUpdate` de la API responde «Manual backups and backup schedules are only available for Pro workspaces», y el espacio de trabajo está en Hobby.
 - **La retención de Railway.** La página de volúmenes dice 6, 27 y 89 días. Las guías de Postgres y MySQL hablan de 1 y 3 meses para la semanal y la mensual. Manda lo que diga el panel.
 - **Si borrar el servicio, y no solo limpiar el volumen, borra las copias.** No está documentado.
 - **Si una clave de B2 con `writeFiles` y sin `deleteFiles` puede borrar por nombre con la API S3.** La documentación de B2 se contradice. Object Lock lo cubre en cualquier caso, pero hay que probar la clave antes de fiarse.
