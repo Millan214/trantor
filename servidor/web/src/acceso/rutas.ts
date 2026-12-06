@@ -6,7 +6,8 @@ import { caducaEn } from "./almacen.js";
 import type { Dispositivo } from "./almacen.js";
 import { COOKIE_SESION, borrarCookie, crearGuardia, ponerCookie, vidaRestanteEnSegundos } from "./guardia.js";
 import type { Guardia, OpcionesDeGuardia } from "./guardia.js";
-import type { Registro } from "./registro.js";
+import { Solicitudes } from "./solicitudes.js";
+import type { Decision } from "./solicitudes.js";
 
 export interface OpcionesDeAcceso extends OpcionesDeGuardia {
   emparejamientoLibreHasta: number | null;
@@ -21,6 +22,24 @@ const CUERPO_NOMBRE = {
   required: ["nombre"],
   additionalProperties: false,
   properties: { nombre: { type: "string", maxLength: 80 } },
+} as const;
+
+const CUERPO_SOLICITUD = {
+  type: "object",
+  required: ["solicitud"],
+  additionalProperties: false,
+  properties: { solicitud: { type: "string", pattern: "^[A-Za-z0-9_-]{43}$" } },
+} as const;
+
+const CUERPO_DECISION = {
+  type: "object",
+  required: ["id", "decision"],
+  additionalProperties: false,
+  properties: {
+    id: { type: "string", pattern: "^[A-Za-z0-9_-]{22}$" },
+    decision: { type: "string", enum: ["aprobar", "rechazar"] },
+    codigo: { type: "string", pattern: "^[0-9]{6}$" },
+  },
 } as const;
 
 const CUERPO_ID = {
@@ -63,6 +82,7 @@ export async function entregarSesion(
 export async function instalarAcceso(aplicacion: Aplicacion, opciones: OpcionesDeAcceso): Promise<Guardia> {
   const { almacen, registro } = opciones;
   const guardia = crearGuardia(opciones);
+  const solicitudes = new Solicitudes();
   aplicacion.decorateRequest("dispositivo", null);
   aplicacion.decorateRequest("tokenDeSesion", null);
   aplicacion.addHook("onRequest", guardia.vigilar);
@@ -86,11 +106,61 @@ export async function instalarAcceso(aplicacion: Aplicacion, opciones: OpcionesD
         await registro.anotar("emparejado", { dispositivo: primero.dispositivo.id, nombre: primero.dispositivo.nombre, detalle: "primero" }, ahora);
         return entregarSesion(respuesta, primero, ahora);
       }
-      if (!libre) return responderError(respuesta, "aprobacion-necesaria");
+      if (!libre) {
+        const nueva = solicitudes.crear(peticion.body.nombre, ahora);
+        if (nueva === null) return responderError(respuesta, "solicitudes-llenas");
+        await registro.anotar("solicitado", { nombre: peticion.body.nombre }, ahora);
+        return respuesta.code(202).send({ solicitud: nueva.secreto, codigo: nueva.codigo, caduca: new Date(nueva.caduca).toISOString() });
+      }
       const creado = await almacen.crear(peticion.body.nombre, ahora);
       if (creado === null) return responderError(respuesta, "demasiados-dispositivos");
       await registro.anotar("emparejado", { dispositivo: creado.dispositivo.id, nombre: creado.dispositivo.nombre, detalle: "libre" }, ahora);
       return entregarSesion(respuesta, creado, ahora);
+    },
+  );
+
+  aplicacion.post<{ Body: { solicitud: string } }>("/api/emparejar/estado", { schema: { body: CUERPO_SOLICITUD } }, async (peticion, respuesta) => {
+    const ahora = opciones.ahora();
+    const estado = solicitudes.reclamar(peticion.body.solicitud, ahora);
+    if (estado.estado !== "aprobada") return estado;
+    const creado = await almacen.crear(estado.nombre, ahora);
+    if (creado === null) return responderError(respuesta, "demasiados-dispositivos");
+    await registro.anotar("emparejado", { dispositivo: creado.dispositivo.id, nombre: creado.dispositivo.nombre, detalle: "aprobado" }, ahora);
+    ponerCookie(respuesta, creado.token, vidaRestanteEnSegundos(creado.dispositivo, ahora));
+    return respuesta.code(201).send({ estado: "aprobada", dispositivo: dispositivoPublico(creado.dispositivo, true) });
+  });
+
+  aplicacion.get("/api/emparejamientos", { onRequest: guardia.exigirSesion }, async () => ({
+    solicitudes: solicitudes.pendientes(opciones.ahora()).map((solicitud) => ({
+      id: solicitud.id,
+      nombre: solicitud.nombre,
+      creada: new Date(solicitud.creada).toISOString(),
+      caduca: new Date(solicitud.caduca).toISOString(),
+    })),
+  }));
+
+  aplicacion.post<{ Body: { id: string; decision: Decision; codigo?: string } }>(
+    "/api/emparejamientos/decidir",
+    { schema: { body: CUERPO_DECISION }, onRequest: guardia.exigirSesion },
+    async (peticion, respuesta) => {
+      const ahora = opciones.ahora();
+      const aprobador = (peticion.dispositivo as Dispositivo).id;
+      const decision = solicitudes.decidir(peticion.body.id, peticion.body.decision, peticion.body.codigo, ahora);
+      switch (decision.resultado) {
+        case "aprobada":
+          await registro.anotar("aprobado", { dispositivo: aprobador, nombre: decision.nombre }, ahora);
+          return { estado: "aprobada" };
+        case "rechazada":
+          await registro.anotar("rechazado", { dispositivo: aprobador, nombre: decision.nombre, detalle: "decision" }, ahora);
+          return { estado: "rechazada" };
+        case "rechazada-por-codigo":
+          await registro.anotar("rechazado", { dispositivo: aprobador, nombre: decision.nombre, detalle: "codigo" }, ahora);
+          return responderError(respuesta, "codigo-incorrecto");
+        case "codigo-incorrecto":
+          return responderError(respuesta, "codigo-incorrecto");
+        case "desconocida":
+          return responderError(respuesta, "solicitud-desconocida");
+      }
     },
   );
 
