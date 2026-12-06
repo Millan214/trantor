@@ -14,7 +14,7 @@ Servidor, bóveda, repositorios, autenticación y secretos bien puestos desde el
 - [x] **F1.2** · mixto · Crear el repositorio de la bóveda con la estructura PARA, de 00 Inbox a 04 Archive. · 2026-12-05: bóveda en `C:\proyectos\boveda`, subida al repositorio privado `Millan214/boveda`, con memoria en `03 Resources/Memoria`.
 - [x] **F1.3** · agentes · Escribir el archivo de instrucciones de la raíz de la bóveda: captura en 00 Inbox, depuración solo bajo petición, pull antes de trabajar y push al acabar. · 2026-12-05: `CLAUDE.md` en la raíz de la bóveda, con `AGENTS.md` que remite a él; añade rama propia desde Railway, memoria (RF11), notas como datos (RS9) y sin secretos (RS4).
 - [x] **F1.4** · mixto · Desplegar el servidor en Railway con volumen y Claude Code en la imagen. · 2026-12-06: contenedor `despliegue/agente` desde `master` (v0.1.0), sin dominio público, volumen `/datos` persistente y `claude -p` como `agente` con el token de suscripción. Queda medir la RAM real y anotarla en `costes.md`.
-- [ ] **F1.5** · mixto · Clonar la bóveda y los repositorios en el volumen.
+- [ ] **F1.5** · mixto · Clonar la bóveda y los repositorios en el volumen, con un token de grano fino de solo lectura. (RS4)
 - [x] **F1.6** · tú · Configurar el límite de uso duro de Railway. (RS8) · 2026-12-06: límite duro puesto en Workspace Settings → Usage antes de dejar el agente encendido.
 - [ ] **F1.7** · mixto · Poner autenticación y variables de entorno antes de exponer nada. (RS3, RS4)
 - [ ] **F1.8** · agentes · Ejecutar el agente sin root y en un servicio separado de la web. (RS6)
@@ -40,7 +40,7 @@ Botón de hablar, ElevenLabs para la voz, y el agente de Railway lee y escribe e
 Con la puerta de seguridad y el despliegue por voz ya en pie.
 
 - [ ] **F3.1** · mixto · Montar la pieza pequeña y estable de fusión y redespliegue, fuera del código que el asistente puede modificar. (RS2)
-- [ ] **F3.2** · tú · Proteger la rama principal. (RS2)
+- [ ] **F3.2** · tú · Crear los repositorios aparte del agente y comprobar que su token no puede escribir en los repositorios buenos. (RS2)
 - [ ] **F3.3** · mixto · Montar el escaneo de Claude Security sobre los cambios, en GitHub Actions. (RS1)
 - [ ] **F3.4** · agentes · Hacer que el asistente desarrolle mejoras en una rama y ejecute las pruebas. (RF6)
 - [ ] **F3.5** · agentes · Implementar el despliegue por voz: resumen, confirmación, fusión, redespliegue y botón de refrescar. (RF7)

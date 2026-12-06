@@ -21,7 +21,7 @@ Cita los requisitos por su código (RF3, RS5) en especificaciones, revisiones y 
 La seguridad es parte de la arquitectura: el asistente nunca puede tocar las piezas que lo vigilan.
 
 - **RS1. Puerta de seguridad.** Antes de fusionar, Claude Security (https://www.claudemod.com/mods/claude-security) escanea en GitHub Actions los cambios de la rama, no el repositorio entero, y bloquea la fusión si hay fallos graves.
-- **RS2. Piezas separadas.** Una pieza pequeña y estable hace la fusión y el redespliegue, fuera del código que el asistente puede modificar. El asistente no edita la puerta de seguridad, el flujo de Actions ni sus propios permisos. La rama principal está protegida.
+- **RS2. Piezas separadas.** Una pieza pequeña y estable hace la fusión y el redespliegue, fuera del código que el asistente puede modificar. El asistente no edita la puerta de seguridad, el flujo de Actions ni sus propios permisos. La rama principal está protegida: el asistente no tiene credencial que escriba en ella.
 - **RS3. Autenticación seria** en la web y en las apps: inicio de sesión real, passkey o segundo factor, y sesiones que caducan. Una URL secreta no basta.
 - **RS4. Secretos** solo como variables de entorno de Railway: nunca en repositorios, bóveda ni historial de git. Tokens de GitHub con permisos mínimos, limitados a los repositorios necesarios y rotables. La clave que firma las versiones del actualizador de Tauri no vive en el servidor del asistente.
 - **RS5. Permisos del agente.** Está definido qué hace solo y qué exige confirmación por voz: borrar, fusionar, desplegar o tocar algo fuera de la bóveda.
