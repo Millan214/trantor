@@ -220,8 +220,6 @@ for esperado in \
   "deny Read(//datos/claude/**)" \
   "deny Edit(//proc/**)" \
   "deny Edit(//sys/**)" \
-  "deny Write(//proc/**)" \
-  "deny Write(//sys/**)" \
   "deny Edit(//datos/claude/**)" \
   "deny Edit(//datos/repos/trantor/**)" \
   "deny Edit(//datos/repos/boveda/.git/**)"; do

@@ -30,8 +30,6 @@
       "Read(//datos/claude/**)",
       "Edit(//proc/**)",
       "Edit(//sys/**)",
-      "Write(//proc/**)",
-      "Write(//sys/**)",
       "Edit(//datos/claude/**)",
       "Edit(//datos/repos/trantor/**)",
       "Edit(//datos/repos/boveda/.git/**)"

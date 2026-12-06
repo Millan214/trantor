@@ -1,11 +1,20 @@
 # Cambios
 
+## Sin publicar
+
+- Quitadas las reglas `Write(ruta)` de los ajustes gestionados: Claude Code no las admite y `Edit(ruta)` ya cubre Write (F1.13, RS5).
+- La prueba del enlace hacia `/proc` falla si Claude Code avisa de una regla que no aplica (F1.13).
+- `make lint` funciona desde Git Bash, y la guía de nuevo PC admite cualquier ruta.
+
 ## v0.5.0 - 2026-12-06
 
 - El servidor interno del agente verifica firmas Ed25519 de la web (`CLAVE_PUBLICA_WEB`) en lugar de `SECRETO_AGENTE`, que el arranque ahora rechaza (F1.13, RS2, RS6).
 - Memoria entre conversaciones en la bóveda (F1.12, RF11).
-- El entorno de `claude` pasa a una lista blanca de variables (F1.12, RS4).
-- Los ajustes gestionados deniegan Edit y Write sobre `/proc` y `/sys` (F1.12, RS5).
+- El entorno de `claude` pasa a una lista blanca de variables (F1.13, RS4).
+- Los ajustes gestionados deniegan Edit y Write sobre `/proc` y `/sys` (F1.13, RS5).
+- Copia diaria de la bóveda y de Trantor en bundles locales verificados, con aviso en el Escritorio si falla (F1.10, RS7).
+- Ciclo local probado de casa a Railway (F1.11).
+- Guía para montar Trantor en otro PC (`docs/guia-nuevo-pc.md`).
 
 ## v0.4.0 - 2026-12-06
 
