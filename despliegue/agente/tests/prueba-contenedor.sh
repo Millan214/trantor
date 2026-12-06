@@ -22,9 +22,9 @@ contiene() { printf '%s\n' "$1" | grep -qxF -- "$2"; }
 menciona() { printf '%s\n' "$1" | grep -qF -- "$2"; }
 
 limpiar() {
-  docker rm -f "$VOLUMEN-contenedor" >/dev/null 2>&1
+  docker rm -f "$VOLUMEN-contenedor" "$VOLUMEN-boveda-contenedor" >/dev/null 2>&1
   docker network rm "$RED" >/dev/null 2>&1
-  docker volume rm "$VOLUMEN" "$VOLUMEN-origen" "$VOLUMEN-repos" "$VOLUMEN-vacio" "$VOLUMEN-sin-token" >/dev/null 2>&1
+  docker volume rm "$VOLUMEN" "$VOLUMEN-origen" "$VOLUMEN-repos" "$VOLUMEN-vacio" "$VOLUMEN-sin-token" "$VOLUMEN-boveda" >/dev/null 2>&1
 }
 trap limpiar EXIT
 
@@ -302,6 +302,22 @@ else
   suspender "un RAILWAY_PUBLIC_DOMAIN vacío impide arrancar"
 fi
 
+for variable in TS_AUTHKEY TS_HOSTNAME TS_EXTRA_ARGS; do
+  salida="$(docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e CLAVE_PUBLICA_WEB="$CLAVE_PUBLICA" -e "$variable=$SECRETO_FALSO" "$IMAGEN" true 2>&1)"
+  codigo=$?
+  if [ "$codigo" -ne 0 ] && menciona "$salida" "$variable" && ! menciona "$salida" "$SECRETO_FALSO"; then
+    aprobar "se niega a arrancar con $variable puesta y no enseña su valor: el agente no entra en la tailnet"
+  else
+    suspender "con $variable puesta: código $codigo, salida: $salida"
+  fi
+done
+
+if docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e TS_AUTHKEY= "$IMAGEN" sh -c '[ -z "${TS_AUTHKEY+x}" ]' >/dev/null 2>&1; then
+  aprobar "un TS_AUTHKEY vacío no impide arrancar ni llega al proceso"
+else
+  suspender "un TS_AUTHKEY vacío impide arrancar o llega al proceso"
+fi
+
 docker network create "$RED" >/dev/null
 docker run -d --name "$VOLUMEN-contenedor" --network "$RED" --network-alias agente -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e CLAVE_PUBLICA_WEB="$CLAVE_PUBLICA" "$IMAGEN" >/dev/null 2>&1
 listo=""
@@ -385,6 +401,49 @@ if docker logs "$VOLUMEN-contenedor" 2>&1 | grep -qF -e "$CLAVE_PRIVADA" -e "$TO
 else
   aprobar "los logs del servidor no enseñan claves ni tokens"
 fi
+
+pedir_proyectos() {
+  docker run --rm --network "$RED" -e PRIVADA="$CLAVE_PRIVADA" -e DESTINO="$1" --entrypoint node "$IMAGEN" -e "
+const crypto = require('node:crypto');
+import('/opt/agente/src/firma.js')
+  .then(async (firma) => {
+    const privada = crypto.createPrivateKey({ key: Buffer.from(process.env.PRIVADA, 'base64url'), format: 'der', type: 'pkcs8' });
+    const cabeceras = firma.firmarPeticion(privada, { metodo: 'GET', ruta: '/proyectos' });
+    const respuesta = await fetch('http://' + process.env.DESTINO + ':8090/proyectos', { headers: cabeceras });
+    console.log(respuesta.status + ' ' + (await respuesta.text()));
+  })
+  .catch((error) => console.log('error', error.cause?.code ?? error.message));
+" 2>&1
+}
+sin_boveda="$(pedir_proyectos agente)"
+if [ "$sin_boveda" = "503 " ]; then
+  aprobar "sin bóveda, GET /proyectos firmada responde 503 sin cuerpo"
+else
+  suspender "GET /proyectos sin bóveda: '$sin_boveda'"
+fi
+
+docker volume create "$VOLUMEN-boveda" >/dev/null
+docker run --rm -v "$VOLUMEN-boveda":/datos --entrypoint sh "$IMAGEN" -c '
+set -e
+proyectos="/datos/repos/boveda/01 Projects"
+mkdir -p "$proyectos/Zeta" "$proyectos/agua" "$proyectos/Nube" "$proyectos/.oculto" "$proyectos/termina." /datos/repos/boveda/fuera
+touch "$proyectos/Nota"
+ln -s /datos/repos/boveda/fuera "$proyectos/Enlace"
+' >/dev/null 2>&1
+docker run -d --name "$VOLUMEN-boveda-contenedor" --network "$RED" --network-alias agente-con-boveda -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e CLAVE_PUBLICA_WEB="$CLAVE_PUBLICA" -v "$VOLUMEN-boveda":/datos "$IMAGEN" >/dev/null 2>&1
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  if docker logs "$VOLUMEN-boveda-contenedor" 2>&1 | grep -q "escuchando"; then
+    break
+  fi
+  sleep 1
+done
+con_boveda="$(pedir_proyectos agente-con-boveda)"
+if [ "$con_boveda" = '200 {"proyectos":["agua","Nube","Zeta"],"truncada":false}' ]; then
+  aprobar "desde otro servicio, GET /proyectos firmada lista solo las carpetas reales, en orden español"
+else
+  suspender "GET /proyectos con bóveda: '$con_boveda'"
+fi
+docker rm -f "$VOLUMEN-boveda-contenedor" >/dev/null 2>&1
 
 entorno_claude="$(docker exec --user agente "$VOLUMEN-contenedor" node -e "import('/opt/agente/src/entorno-claude.js').then((m) => console.log(Object.keys(m.entornoParaClaude(process.env)).sort().join(' ')))" 2>&1)"
 if [ "$entorno_claude" = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR DISABLE_AUTOUPDATER GIT_TERMINAL_PROMPT HOME PATH" ]; then

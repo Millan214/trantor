@@ -43,6 +43,13 @@ test("los temas se pasan a minúsculas y el nombre del archivo queda sin acentos
   assert.deepEqual(interpretarEntrada(entrada.contenido).temas, ["árbol"]);
 });
 
+for (const proyecto of ["01 Projects/Ágora", "01 Projects/Casa 2027", `01 Projects/${"x".repeat(60)}`]) {
+  test(`acepta el proyecto ${proyecto}`, () => {
+    const entrada = construirEntrada(datosValidos({ proyecto }), AHORA);
+    assert.equal(interpretarEntrada(entrada.contenido).proyecto, proyecto);
+  });
+}
+
 for (const [descripcion, cambios] of [
   ["un tema con ruta", { temas: ["../etc"] }],
   ["un tema con barra invertida", { temas: ["a\\b"] }],
@@ -53,6 +60,11 @@ for (const [descripcion, cambios] of [
   ["un proyecto fuera de 01 Projects", { proyecto: "02 Areas/Salud" }],
   ["un proyecto con ..", { proyecto: "01 Projects/../04 Archive" }],
   ["un proyecto con subcarpetas", { proyecto: "01 Projects/a/b" }],
+  ["un proyecto que acaba en punto", { proyecto: "01 Projects/termina." }],
+  ["un proyecto que acaba en espacio", { proyecto: "01 Projects/termina " }],
+  ["un proyecto oculto", { proyecto: "01 Projects/.oculto" }],
+  ["un proyecto de más de 60 caracteres", { proyecto: `01 Projects/${"x".repeat(61)}` }],
+  ["la carpeta de proyectos sola", { proyecto: "01 Projects/" }],
   ["un cuerpo de más de 2 KB", { resumen: "a".repeat(2100) }],
 ] as [string, Record<string, unknown>][]) {
   test(`rechaza ${descripcion}`, () => {

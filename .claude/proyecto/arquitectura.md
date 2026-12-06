@@ -70,7 +70,7 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 
 Es la frontera entre el servicio web y el del agente (RS6). El código está en `servidor/agente/`.
 
-- Escucha en `[::]:8090`, en el puerto fijo y no en `PORT`. Solo se llega por la red privada: `http://<servicio>.railway.internal:8090`. No tiene dominio público, y el servicio del agente no entra nunca en la tailnet.
+- Escucha en `[::]:8090`, en el puerto fijo y no en `PORT`. Solo se llega por la red privada: `http://<servicio>.railway.internal:8090`. No tiene dominio público, y el servicio del agente no entra nunca en la tailnet: desde F2.2, `entrypoint.sh` se niega a arrancar si hay alguna variable `TS_*` con valor (`TS_AUTHKEY`, `TS_HOSTNAME`…), sin enseñarlo, y quita las que están vacías.
 - Desde F1.13, cada petición va firmada por el servicio web con Ed25519 (decisión del 2026-12-06, «Firma en lugar de secreto compartido»):
   - **Cabeceras.** `X-Trantor-Fecha` lleva milisegundos Unix, `X-Trantor-Nonce` 16 bytes aleatorios en base64url y `X-Trantor-Firma` 64 bytes en base64url.
   - **Qué se firma.** La cadena `trantor-v1`, la audiencia (`agente`, para que una firma no sirva contra otro servicio con la misma clave), el método, la ruta con su consulta tal cual llega, la fecha, el nonce y el sha256 del cuerpo en hexadecimal, separados por saltos de línea. Está en `servidor/agente/src/firma.ts`, que también usará la web.
@@ -79,11 +79,14 @@ Es la frontera entre el servicio web y el del agente (RS6). El código está en 
   - **Ventana.** Se aceptan firmas con la hora a menos de 30 s del reloj del servidor y posterior a su arranque, para que tras un reinicio no se pueda repetir una petición antigua. Hay una sola réplica: con más, la caché de nonces tendría que compartirse. Cada nonce se recuerda mientras dura su ventana, en una caché de 10 000 como mucho. Si se llena, responde 503 en lugar de olvidar nonces.
 - Respuestas:
   - 401 sin firma válida, con la hora fuera de la ventana o con un nonce repetido, sin decir si la ruta existe;
-  - 413 si el cuerpo pasa de 64 KiB, o si `/salud` trae cuerpo;
+  - 413 si el cuerpo pasa de 64 KiB, o si una ruta `GET` trae cuerpo;
   - 404 si la ruta no existe;
   - 405 si el método no es el permitido;
-  - 503 si la caché de nonces está llena.
-- Hoy solo existe `GET /salud`, que responde 204. Lanzar `claude -p` llega con F2.6, con los permisos de F1.9 (RS5): ver «Permisos de `claude`». Correrá como `agente`, con `spawn` sin shell, el prompt por stdin y el entorno de `entornoParaClaude` (`servidor/agente/src/entorno-claude.ts`): una lista blanca con una sola credencial de Claude, sin la clave pública, sin `GIT_CONFIG_*` y sin `NODE_OPTIONS`.
+  - 503 si la caché de nonces está llena (con `Retry-After: 30`) o, en `/proyectos`, si falta la bóveda.
+- Las rutas están en una tabla de `servidor/agente/src/servidor.ts`, todas `GET` y sin cuerpo. La consulta forma parte de la ruta: `/salud?x=1` responde 404.
+  - **`GET /salud`** responde 204.
+  - **`GET /proyectos`** (desde F2.2) responde 200 con `{"proyectos": [...], "truncada": false}`, `Content-Type: application/json; charset=utf-8` y `Cache-Control: no-store`. Lo hace `listarProyectos` en `servidor/agente/src/proyectos.ts`, que solo depende de Node para que la web lo pueda compilar. Mira `01 Projects` dentro de `/datos/repos/boveda`: solo carpetas reales (con `lstat`, sin enlaces ni archivos); fuera los nombres ocultos, los que no cumplen `nombreDeProyectoValido` (el mismo patrón que el campo `proyecto` de la memoria) y los que no están en NFC. Los nombres se filtran, nunca se reescriben. Lee 2000 entradas como mucho y devuelve 200 como mucho, en orden español, en un JSON de 16 KiB como mucho; si se queda corta en cualquiera de los tres, `truncada` es `true`. Si la bóveda o `01 Projects` faltan o no son carpetas reales, responde 503 sin cuerpo.
+- Lanzar `claude -p` llega con F2.6, con los permisos de F1.9 (RS5): ver «Permisos de `claude`». Correrá como `agente`, con `spawn` sin shell, el prompt por stdin y el entorno de `entornoParaClaude` (`servidor/agente/src/entorno-claude.ts`): una lista blanca con una sola credencial de Claude, sin la clave pública, sin `GIT_CONFIG_*` y sin `NODE_OPTIONS`.
 - Riesgo aceptado: `claude` corre con el mismo uid que el servidor y puede leer lo que este tenga en `/proc`. Desde F1.13 ahí no hay nada que sirva para hacerse pasar por la web. Los uids se separan antes de que entre un token de escritura en el contenedor o de que `claude` tenga Bash.
 - Riesgo aceptado: las peticiones viajan en HTTP sin cifrar por la red privada de Railway, que comparten todos los servicios del proyecto. Un servicio ajeno las vería, pero no podría falsificarlas ni repetirlas. En el proyecto solo debe haber servicios propios.
 

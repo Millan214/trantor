@@ -1,3 +1,4 @@
+import { CARPETA_PROYECTOS, nombreDeProyectoValido } from "../proyectos.js";
 import { sanearTexto } from "./saneado.js";
 import { pareceSecreto } from "./secretos.js";
 
@@ -34,7 +35,7 @@ const MAXIMO_TEMAS = 5;
 const ORIGENES: ReadonlySet<string> = new Set(["railway", "local"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const TEMA = /^[\p{Ll}\p{Nd}-]{1,30}$/u;
-const PROYECTO = /^01 Projects\/[\p{L}\p{N}][\p{L}\p{N} ._-]{0,59}$/u;
+const PREFIJO_PROYECTO = `${CARPETA_PROYECTOS}/`;
 const FECHA = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/;
 const CLAVES: ReadonlySet<string> = new Set(["tipo", "version", "fecha", "origen", "conversacion", "proyecto", "temas"]);
 const CUERPO = /^\n## Resumen\n\n([\s\S]*?)\n\n## Decisiones\n\n([\s\S]*?)\n\n## Pendientes\n\n([\s\S]*?)\n$/;
@@ -50,7 +51,7 @@ function bytes(texto: string): number {
 }
 
 function proyectoValido(proyecto: string): boolean {
-  return PROYECTO.test(proyecto) && !proyecto.includes("..") && !/[ .]$/.test(proyecto);
+  return proyecto.startsWith(PREFIJO_PROYECTO) && nombreDeProyectoValido(proyecto.slice(PREFIJO_PROYECTO.length));
 }
 
 function fechaValida(fecha: string): boolean {
