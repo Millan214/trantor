@@ -1,5 +1,12 @@
 # Cambios
 
+## v0.5.0 - 2026-12-06
+
+- El servidor interno del agente verifica firmas Ed25519 de la web (`CLAVE_PUBLICA_WEB`) en lugar de `SECRETO_AGENTE`, que el arranque ahora rechaza (F1.13, RS2, RS6).
+- Memoria entre conversaciones en la bóveda (F1.12, RF11).
+- El entorno de `claude` pasa a una lista blanca de variables (F1.12, RS4).
+- Los ajustes gestionados deniegan Edit y Write sobre `/proc` y `/sys` (F1.12, RS5).
+
 ## v0.4.0 - 2026-12-06
 
 - Permisos de `claude` fijados en la imagen del agente con `/etc/claude-code/managed-settings.json`, de root y 0644: solo reglas y hooks gestionados, modo `dontAsk`, sin bypass ni Bash, web, MCP, Agent ni Skill; lee la bóveda y Trantor y edita solo la bóveda fuera de `.git` (F1.9, RS5, RS2, RS6, RS9).
