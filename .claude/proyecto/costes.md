@@ -19,7 +19,8 @@ Precios de https://docs.railway.com/pricing/plans, consultados el 2026-12-05.
 
 - **Servidor interno del agente (F1.8):** el proceso Node en reposo usa unos 18 MB, medido en Docker local el 2026-12-06. Son menos de 0,20 USD al mes.
 - **Límite de gasto:** el límite de uso duro de Railway se configura antes de dejar nada encendido.
-- **ElevenLabs:** el plan de pago más barato tiene créditos limitados; la voz local cubre cuando se agotan.
+- **ElevenLabs:** el plan de pago más barato, Starter, cuesta 6 USD al mes con 30 000 créditos; `eleven_flash_v2_5` gasta 0,5 por carácter por API. Al agotarse no hay excedente automático, y la voz local cubre. Detalle y cifras por comprobar en `docs/investigacion/2026-12-06-elevenlabs-voz-de-salida.md` (precios consultados el 2026-12-06).
+- **Whisper en Railway, si llegara:** con el modelo cargado todo el mes, `small` ocupa ~0,85–1,5 GB (8,5–15 USD/mes) y `medium` ~2,1 GB (~21 USD/mes). Ver `docs/investigacion/2026-12-06-transcripcion-de-voz.md`.
 - **Tokens:** el escaneo de seguridad y el modo consejo consumen tokens. El escaneo se limita a los cambios de cada rama.
 
 Cuando una propuesta cambie estos números (más RAM, otro servicio, otra API de pago), dilo con la cifra.
