@@ -60,7 +60,8 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 
 ## Stack
 
-- Servidor en TypeScript: Node ligero (Fastify o Hono) con WebSockets para el tiempo real.
+- Servidor en TypeScript: Fastify con `@fastify/websocket` para el tiempo real (F2.1).
+- npm sin workspaces: cada pieza tiene su `package.json` y su `Makefile`, y el `Makefile` raíz delega. Pruebas con `node:test` en el servidor y con Vitest en `web/`.
 - PWA en React como SPA estática, con Vite y `vite-plugin-pwa`. Sin Next.js.
 - El servidor interno del agente, también en Node. Ver la decisión del 2026-12-06.
 - Acceso por Tailscale, sin nada público: el servicio web corre `tailscaled` en modo userspace y `tailscale serve` le da HTTPS en `*.ts.net`; dentro de la app, un token por dispositivo (RS3). El reloj llega a través del móvil.
