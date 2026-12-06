@@ -15,6 +15,7 @@ export const ERRORES = {
   "demasiado-grande": { estado: 413, mensaje: "La petición es demasiado grande." },
   "tipo-de-contenido": { estado: 415, mensaje: "La petición debe ser JSON." },
   "demasiadas-peticiones": { estado: 429, mensaje: "Demasiados intentos. Espera un poco." },
+  "demasiadas-conexiones": { estado: 429, mensaje: "Hay demasiadas conexiones abiertas desde este dispositivo." },
   "solicitudes-llenas": { estado: 429, mensaje: "Hay demasiadas solicitudes pendientes. Espera unos minutos." },
   interno: { estado: 500, mensaje: "Algo ha fallado en el servidor." },
   agente: { estado: 502, mensaje: "El asistente no responde bien ahora mismo." },

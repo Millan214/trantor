@@ -26,9 +26,12 @@ export interface OpcionesDeGuardia {
 
 export type Gancho = (peticion: FastifyRequest, respuesta: FastifyReply) => Promise<FastifyReply | undefined>;
 
+export type Validacion = { estado: "valido"; dispositivo: Dispositivo } | { estado: "caducado"; recien: boolean } | { estado: "revocado" };
+
 export interface Guardia {
   vigilar: Gancho;
   exigirSesion: Gancho;
+  validarSesion: (token: string | undefined, usar: boolean) => Promise<Validacion>;
 }
 
 export function rutaDe(url: string): string {
@@ -74,19 +77,30 @@ export function crearGuardia(opciones: OpcionesDeGuardia): Guardia {
     return undefined;
   }
 
-  async function exigirSesion(peticion: FastifyRequest, respuesta: FastifyReply): Promise<FastifyReply | undefined> {
+  async function validarSesion(token: string | undefined, usar: boolean): Promise<Validacion> {
     const ahora = opciones.ahora();
-    const token = peticion.cookies[COOKIE_SESION];
     const comprobacion = almacen.comprobar(token, ahora);
     if (comprobacion.estado === "valido") {
-      await almacen.tocar(comprobacion.dispositivo.id, ahora);
-      peticion.dispositivo = comprobacion.dispositivo;
+      if (usar) await almacen.tocar(comprobacion.dispositivo.id, ahora);
+      return { estado: "valido", dispositivo: comprobacion.dispositivo };
+    }
+    if (comprobacion.estado !== "caducado") return { estado: "revocado" };
+    if (!comprobacion.pendiente) return { estado: "caducado", recien: false };
+    const { id, nombre } = comprobacion.dispositivo;
+    const recien = (await almacen.darDeBaja(id, "caducado", ahora)) !== null;
+    if (recien) await registro.anotar("caducado", { dispositivo: id, nombre }, ahora);
+    return { estado: "caducado", recien };
+  }
+
+  async function exigirSesion(peticion: FastifyRequest, respuesta: FastifyReply): Promise<FastifyReply | undefined> {
+    const token = peticion.cookies[COOKIE_SESION];
+    const validacion = await validarSesion(token, true);
+    if (validacion.estado === "valido") {
+      peticion.dispositivo = validacion.dispositivo;
       peticion.tokenDeSesion = token ?? null;
       return undefined;
     }
-    if (comprobacion.estado === "caducado" && comprobacion.pendiente) {
-      const { id, nombre } = comprobacion.dispositivo;
-      if ((await almacen.darDeBaja(id, "caducado", ahora)) !== null) await registro.anotar("caducado", { dispositivo: id, nombre }, ahora);
+    if (validacion.estado === "caducado" && validacion.recien) {
       borrarCookie(respuesta);
       return responderError(respuesta, "sesion-caducada");
     }
@@ -94,5 +108,5 @@ export function crearGuardia(opciones: OpcionesDeGuardia): Guardia {
     return responderError(respuesta, "sesion");
   }
 
-  return { vigilar, exigirSesion };
+  return { vigilar, exigirSesion, validarSesion };
 }
