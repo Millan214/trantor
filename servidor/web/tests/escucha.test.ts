@@ -5,27 +5,29 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { crearAplicacion } from "../src/aplicacion.js";
 import type { Aplicacion } from "../src/aplicacion.js";
 import { escuchar } from "../src/escucha.js";
-import { opcionesDePrueba } from "./apoyo.js";
+import { prepararEntorno } from "./apoyo.js";
+import type { Entorno } from "./apoyo.js";
 
 let carpeta: string;
 let aplicacion: Aplicacion;
+let entorno: Entorno;
 
 beforeEach(async () => {
   carpeta = await mkdtemp(join(tmpdir(), "web-escucha-"));
-  aplicacion = await crearAplicacion(await opcionesDePrueba());
+  entorno = await prepararEntorno();
+  aplicacion = entorno.aplicacion;
 });
 
 afterEach(async () => {
-  await aplicacion.close();
+  await entorno.cerrar();
   await rm(carpeta, { recursive: true, force: true });
 });
 
 function pedirPorSocket(ruta: string): Promise<number> {
   return new Promise((resolver, rechazar) => {
-    const peticion = request({ socketPath: ruta, path: "/api/no-existe" }, (respuesta) => {
+    const peticion = request({ socketPath: ruta, path: "/no-existe" }, (respuesta) => {
       respuesta.resume();
       resolver(respuesta.statusCode ?? 0);
     });

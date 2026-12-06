@@ -1,4 +1,5 @@
 import type { KeyObject } from "node:crypto";
+import { FORMATO_LOGIN } from "./acceso/identidad.js";
 import { ErrorDeClavePrivada, leerClavePrivada } from "./clave-privada.js";
 
 export class ErrorDeConfiguracion extends Error {}
@@ -20,7 +21,6 @@ const MAXIMO_LIBRE_MS = 60 * 60_000;
 const MAXIMO_SOCKET = 100;
 const SOCKET = /^(\/[A-Za-z0-9._-]+)+$/;
 const URL_AGENTE = /^http:\/\/(?:[a-z][a-z0-9-]{0,62}\.railway\.internal|127\.0\.0\.1|localhost):([1-9]\d{0,4})$/;
-const USUARIO = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}$/;
 const ORIGEN = /^(?:https:\/\/[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63})+|http:\/\/(?:localhost|127\.0\.0\.1):[1-9]\d{0,4})$/;
 const FECHA = /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
 const PROHIBIDAS = ["SECRETO_AGENTE", "CLAVE_PUBLICA_WEB", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "GH_TOKEN", "TS_AUTHKEY"];
@@ -73,7 +73,7 @@ function leerUrlAgente(entorno: Record<string, string | undefined>): string {
 
 function leerUsuario(entorno: Record<string, string | undefined>): string {
   const usuario = obligatoria(entorno, "USUARIO_TAILSCALE", "es el login de Tailscale de la persona");
-  if (!USUARIO.test(usuario)) throw new ErrorDeConfiguracion("USUARIO_TAILSCALE debe ser un login de Tailscale, como nombre@dominio, sin espacios ni comas");
+  if (!FORMATO_LOGIN.test(usuario)) throw new ErrorDeConfiguracion("USUARIO_TAILSCALE debe ser un login de Tailscale, como nombre@dominio, sin espacios ni comas");
   return usuario;
 }
 

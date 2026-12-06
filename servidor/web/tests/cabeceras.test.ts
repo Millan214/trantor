@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Writable } from "node:stream";
 import { cabecerasDeSeguridad } from "../src/cabeceras.js";
-import { crearAplicacion } from "../src/aplicacion.js";
 import type { Aplicacion } from "../src/aplicacion.js";
-import { opcionesDePrueba } from "./apoyo.js";
+import { USUARIO_DE_PRUEBA, prepararEntorno } from "./apoyo.js";
+import type { Entorno } from "./apoyo.js";
 
 const ORIGEN = "https://giskard.tailnet-abc.ts.net";
 const CSP =
@@ -15,6 +15,7 @@ const CSP =
 
 let carpeta: string;
 let aplicacion: Aplicacion;
+let entorno: Entorno;
 let registro = "";
 
 before(async () => {
@@ -26,11 +27,12 @@ before(async () => {
       listo();
     },
   });
-  aplicacion = await crearAplicacion({ ...(await opcionesDePrueba()), origenWeb: ORIGEN, carpetaPublica: carpeta, registroDePeticiones: destino });
+  entorno = await prepararEntorno({ origenWeb: ORIGEN, carpetaPublica: carpeta, registroDePeticiones: destino });
+  aplicacion = entorno.aplicacion;
 });
 
 after(async () => {
-  await aplicacion.close();
+  await entorno.cerrar();
   await rm(carpeta, { recursive: true, force: true });
 });
 
@@ -56,7 +58,7 @@ test("la interfaz estática se sirve sin sesión y con las cabeceras", async () 
 });
 
 test("los 404 llevan la CSP y un error de la tabla cerrada", async () => {
-  const respuesta = await aplicacion.inject({ method: "GET", url: "/api/no-existe/<script>" });
+  const respuesta = await aplicacion.inject({ method: "GET", url: "/api/no-existe/<script>", headers: { "tailscale-user-login": USUARIO_DE_PRUEBA } });
   assert.equal(respuesta.statusCode, 404);
   assert.equal(respuesta.headers["content-security-policy"], CSP);
   assert.equal(respuesta.headers["cache-control"], "no-store");
@@ -85,4 +87,10 @@ test("el registro de peticiones no escribe la cookie, las cabeceras ni la consul
   for (const prohibido of ["cookiesecreta", "persona@example.com", "agente-raro", "zqxw", "cookie", "headers"]) {
     assert.equal(registro.includes(prohibido), false, prohibido);
   }
+});
+
+test("una ruta de /api sin identidad también lleva la CSP", async () => {
+  const respuesta = await aplicacion.inject({ method: "GET", url: "/api/no-existe" });
+  assert.equal(respuesta.statusCode, 403);
+  assert.equal(respuesta.headers["content-security-policy"], CSP);
 });
