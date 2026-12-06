@@ -126,6 +126,22 @@ try {
 
     $codigo = Invoke-Copia @('https://github.com/x/bov eda.git')
     Assert-Cierto ($codigo -ne 0) 'rechaza un nombre de repositorio no válido'
+
+    $codigo = Invoke-Copia @('--upload-pack=calc.exe')
+    Assert-Cierto ($codigo -ne 0) 'rechaza una URL que empieza por guion'
+
+    $codigo = Invoke-Copia @('https://usuario:secreto@github.com/x/boveda.git')
+    Assert-Cierto ($codigo -ne 0) 'rechaza una URL con credenciales'
+    Assert-Cierto (-not (Select-String -Path (Join-Path $destino 'copias.log') -Pattern 'secreto' -SimpleMatch -Quiet)) 'no escribe credenciales en el registro'
+
+    $codigo = Invoke-Copia @('ext::calc.exe')
+    Assert-Cierto ($codigo -ne 0) 'rechaza protocolos que no son https ni locales'
+
+    $invalido = Join-Path $destino 'bundles\boveda-2026-13-45.bundle'
+    Copy-Item (Get-RutaBundle 'boveda' $hoy) $invalido
+    $codigo = Invoke-Copia @($boveda)
+    Assert-Cierto ($codigo -eq 0) 'un bundle con fecha imposible no rompe la copia'
+    Assert-Cierto (Test-Path $invalido) 'no toca el bundle con fecha imposible'
 }
 finally {
     if (Test-Path $raiz) { Remove-Item -Recurse -Force $raiz }

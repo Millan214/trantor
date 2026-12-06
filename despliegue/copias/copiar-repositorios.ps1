@@ -13,12 +13,17 @@ $env:GIT_TERMINAL_PROMPT = '0'
 $env:GCM_INTERACTIVE = 'never'
 $env:GIT_ASKPASS = ''
 $env:SSH_ASKPASS = ''
+$env:GIT_ALLOW_PROTOCOL = 'https:file'
 $hoy = Get-Date -Format 'yyyy-MM-dd'
 $errores = New-Object System.Collections.Generic.List[string]
 $archivoAviso = 'ERROR-COPIAS.txt'
 
+function Hide-Credenciales([string]$texto) {
+    $texto -replace '://[^/\s]*@', '://***@'
+}
+
 function Write-Registro([string]$texto) {
-    $linea = '{0} {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $texto
+    $linea = '{0} {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), (Hide-Credenciales $texto)
     Add-Content -Path (Join-Path $Destino 'copias.log') -Value $linea -Encoding UTF8
     Write-Host $linea
 }
@@ -26,7 +31,7 @@ function Write-Registro([string]$texto) {
 function Invoke-Git([string[]]$argumentos) {
     $proceso = New-Object System.Diagnostics.Process
     $proceso.StartInfo.FileName = 'git'
-    $proceso.StartInfo.Arguments = ($argumentos | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' '
+    $proceso.StartInfo.Arguments = ($argumentos | ForEach-Object { '"' + (($_ -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"' }) -join ' '
     $proceso.StartInfo.UseShellExecute = $false
     $proceso.StartInfo.RedirectStandardOutput = $true
     $proceso.StartInfo.RedirectStandardError = $true
@@ -46,6 +51,11 @@ function Invoke-Git([string[]]$argumentos) {
 }
 
 function Get-NombreRepositorio([string]$url) {
+    $remoto = $url -match '^https://[A-Za-z0-9.-]+(:\d+)?/[A-Za-z0-9._/-]+$'
+    $local = ($url -match '^(file:///)?[A-Za-z]:[\\/]') -and ($url -notmatch '["@]')
+    if (-not ($remoto -or $local)) {
+        throw 'URL de repositorio no válida: solo https sin credenciales o una ruta local'
+    }
     $nombre = ($url.TrimEnd('/', '\') -split '[/\\]')[-1] -replace '\.git$', ''
     if ($nombre -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') {
         throw "nombre de repositorio no válido: $url"
@@ -67,10 +77,11 @@ function Get-Bundles([string]$carpeta, [string]$nombre) {
     $patron = '^' + [regex]::Escape($nombre) + '-(\d{4}-\d{2}-\d{2})\.bundle$'
     Get-ChildItem -LiteralPath $carpeta -File | ForEach-Object {
         $coincidencia = [regex]::Match($_.Name, $patron)
-        if ($coincidencia.Success) {
+        $fecha = [datetime]::MinValue
+        if ($coincidencia.Success -and [datetime]::TryParseExact($coincidencia.Groups[1].Value, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$fecha)) {
             [pscustomobject]@{
                 Archivo = $_
-                Fecha   = [datetime]::ParseExact($coincidencia.Groups[1].Value, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+                Fecha   = $fecha
             }
         }
     } | Sort-Object Fecha -Descending
@@ -83,7 +94,7 @@ function Copy-Repositorio([string]$url, [string]$espejos, [string]$bundles) {
         Invoke-Git @('-C', $espejo, 'remote', 'set-url', 'origin', $url) | Out-Null
         Invoke-Git @('-C', $espejo, 'fetch', '--prune', '--quiet', 'origin') | Out-Null
     } else {
-        Invoke-Git @('clone', '--mirror', '--quiet', $url, $espejo) | Out-Null
+        Invoke-Git @('clone', '--mirror', '--quiet', '--', $url, $espejo) | Out-Null
     }
     if (-not (Invoke-Git @('-C', $espejo, 'for-each-ref', '--count=1')).Trim()) {
         throw "$nombre está vacío: no hay nada que copiar"
@@ -145,6 +156,7 @@ if ($Aviso -and (Test-Path -LiteralPath $Aviso)) { $avisos += Join-Path $Aviso $
 
 if ($errores.Count -gt 0) {
     $texto = @("Las copias de los repositorios han fallado el $(Get-Date -Format 'yyyy-MM-dd HH:mm').", '') + $errores + @('', "Registro: $(Join-Path $Destino 'copias.log')")
+    $texto = $texto | ForEach-Object { Hide-Credenciales $_ }
     foreach ($ruta in $avisos) { Set-Content -LiteralPath $ruta -Value $texto -Encoding UTF8 }
     Write-Registro "fin con $($errores.Count) errores"
     exit 1
