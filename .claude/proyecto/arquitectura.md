@@ -43,7 +43,7 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 
 | Servicio | Construcción | Root Directory | Watch paths | Reinicio | Dominios | Volumen | Variables |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `trantor` (agente) | `RAILWAY_DOCKERFILE_PATH=despliegue/agente/Dockerfile` | vacío (raíz del repositorio) | `/despliegue/agente/**`, `/servidor/agente/**` | On Failure | ninguno, ni proxy TCP | `/datos` | `CLAUDE_CODE_OAUTH_TOKEN` (o `ANTHROPIC_API_KEY` de respaldo), `GITHUB_TOKEN_LECTURA`, `SECRETO_AGENTE` |
+| `trantor` (agente) | `RAILWAY_DOCKERFILE_PATH=despliegue/agente/Dockerfile` | vacío (raíz del repositorio) | `/despliegue/agente/**`, `/servidor/agente/**` | On Failure | ninguno, ni proxy TCP | `/datos`, sin copias programadas: el plan Hobby no las permite (2026-12-06) | `CLAUDE_CODE_OAUTH_TOKEN` (o `ANTHROPIC_API_KEY` de respaldo), `GITHUB_TOKEN_LECTURA`, `CLAVE_PUBLICA_WEB` (desde F1.13; antes `SECRETO_AGENTE`, que el arranque ya rechaza) |
 - Acceso a GitHub con tokens de grano fino: uno de solo lectura para los repositorios buenos y, cuando haga falta escribir, otro que solo escribe en los repositorios aparte. Sin GitHub Pro.
 - Lo dicho sobre contenedores y volúmenes viene de extractos de búsqueda, sin abrir la documentación completa. Compruébalo antes de basar código en ello.
 
@@ -70,22 +70,28 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 Es la frontera entre el servicio web y el del agente (RS6). El código está en `servidor/agente/`.
 
 - Escucha en `[::]:8090`, en el puerto fijo y no en `PORT`. Solo se llega por la red privada: `http://<servicio>.railway.internal:8090`. No tiene dominio público, y el servicio del agente no entra nunca en la tailnet.
-- Cada petición lleva `Authorization: Bearer <SECRETO_AGENTE>`. El secreto es una variable de Railway (RS4) de al menos 43 caracteres de `[A-Za-z0-9_-]`. La web la recibe como referencia a la variable del agente.
+- Desde F1.13, cada petición va firmada por el servicio web con Ed25519 (decisión del 2026-12-06, «Firma en lugar de secreto compartido»):
+  - **Cabeceras.** `X-Trantor-Fecha` lleva milisegundos Unix, `X-Trantor-Nonce` 16 bytes aleatorios en base64url y `X-Trantor-Firma` 64 bytes en base64url.
+  - **Qué se firma.** La cadena `trantor-v1`, la audiencia (`agente`, para que una firma no sirva contra otro servicio con la misma clave), el método, la ruta con su consulta tal cual llega, la fecha, el nonce y el sha256 del cuerpo en hexadecimal, separados por saltos de línea. Está en `servidor/agente/src/firma.ts`, que también usará la web.
+  - **Clave pública.** El servidor solo guarda `CLAVE_PUBLICA_WEB`: 43 caracteres base64url, no es secreta. Se niega a arrancar si falta, si no es una clave Ed25519 canónica, si es un punto de orden pequeño, si sigue puesta `SECRETO_AGENTE` o si aparece `CLAVE_PRIVADA_WEB`.
+  - **Clave privada.** Solo la tiene el servicio web (F2.2). La del 2026-12-06 está en `C:\Users\Millan\.trantor\clave-web.pem`, en el ordenador de la persona, hasta que se ponga en el servicio web; su pública está en `CLAVE_PUBLICA_WEB` del servicio `trantor`, puesta con `--skip-deploys` el 2026-12-06. Se genera con `node dist/src/herramientas/generar-claves.js <archivo>`, que la guarda en un PEM 0600 fuera del repositorio (`*.pem` está en `.gitignore`) e imprime solo la pública.
+  - **Ventana.** Se aceptan firmas con la hora a menos de 30 s del reloj del servidor y posterior a su arranque, para que tras un reinicio no se pueda repetir una petición antigua. Hay una sola réplica: con más, la caché de nonces tendría que compartirse. Cada nonce se recuerda mientras dura su ventana, en una caché de 10 000 como mucho. Si se llena, responde 503 en lugar de olvidar nonces.
 - Respuestas:
-  - 401 sin el secreto, sin decir si la ruta existe;
-  - 413 si la petición trae cuerpo;
+  - 401 sin firma válida, con la hora fuera de la ventana o con un nonce repetido, sin decir si la ruta existe;
+  - 413 si el cuerpo pasa de 64 KiB, o si `/salud` trae cuerpo;
   - 404 si la ruta no existe;
-  - 405 si el método no es el permitido.
-- Hoy solo existe `GET /salud`, que responde 204. Lanzar `claude -p` llega con F2.6, con los permisos de F1.9 (RS5): ver «Permisos de `claude`». Correrá como `agente` con `spawn` sin shell, el prompt por stdin, el entorno en lista blanca y sin `SECRETO_AGENTE`.
-- Riesgo aceptado: `claude` corre con el mismo uid y puede leer el secreto en `/proc`. No gana nada con él, porque el secreto solo permite pedir lo que `claude` ya puede hacer. Hay que revisarlo antes de F2.6: ver las decisiones pendientes.
-- Riesgo aceptado: el secreto viaja en HTTP sin cifrar por la red privada de Railway, que comparten todos los servicios del proyecto. La única defensa es el secreto, así que en el proyecto solo debe haber servicios propios.
+  - 405 si el método no es el permitido;
+  - 503 si la caché de nonces está llena.
+- Hoy solo existe `GET /salud`, que responde 204. Lanzar `claude -p` llega con F2.6, con los permisos de F1.9 (RS5): ver «Permisos de `claude`». Correrá como `agente`, con `spawn` sin shell, el prompt por stdin y el entorno de `entornoParaClaude` (`servidor/agente/src/entorno-claude.ts`): una lista blanca con una sola credencial de Claude, sin la clave pública, sin `GIT_CONFIG_*` y sin `NODE_OPTIONS`.
+- Riesgo aceptado: `claude` corre con el mismo uid que el servidor y puede leer lo que este tenga en `/proc`. Desde F1.13 ahí no hay nada que sirva para hacerse pasar por la web. Los uids se separan antes de que entre un token de escritura en el contenedor o de que `claude` tenga Bash.
+- Riesgo aceptado: las peticiones viajan en HTTP sin cifrar por la red privada de Railway, que comparten todos los servicios del proyecto. Un servicio ajeno las vería, pero no podría falsificarlas ni repetirlas. En el proyecto solo debe haber servicios propios.
 
 ## Permisos de `claude`
 
 Desde F1.9, la imagen lleva `despliegue/agente/managed-settings.json` en `/etc/claude-code/`, a nombre de root y con permisos 0644. Manda sobre cualquier `settings.json` de la bóveda o de Trantor, y las reglas y los hooks de esos archivos no cuentan. Ver la decisión del 2026-12-06.
 
 - **Qué hace solo.** Lee la bóveda (`/datos/repos/boveda`, que será su directorio de trabajo) y Trantor (`/datos/repos/trantor`), y edita solo la bóveda, fuera de `.git`.
-- **Qué tiene denegado.** Bash, WebFetch, WebSearch, MCP, plugins de mercados y `bypassPermissions`. Tampoco lee fuera de los directorios de trabajo, como `/proc`, `/etc` o `/datos/claude`.
+- **Qué tiene denegado.** Bash, WebFetch, WebSearch, MCP, plugins de mercados y `bypassPermissions`. Tampoco lee fuera de los directorios de trabajo, como `/proc`, `/etc` o `/datos/claude`, y desde F1.13 tiene un `deny` explícito de Edit y Write sobre `/proc` y `/sys`. Falta probar con credencial real que un enlace de la bóveda hacia `/proc` no se lee (`despliegue/agente/tests/prueba-enlace-proc.sh`).
 - **Modo `dontAsk`.** Lo que no está permitido se deniega sin esperar.
 - **Qué pasa por el «sí».** Git, borrar y archivar los hará el servidor, tras el «sí» por voz (F2.6).
 - **`CLAUDE_CONFIG_DIR=/datos/claude`.** Es escribible por `agente`, así que sus ajustes de usuario no cuentan.
@@ -94,6 +100,53 @@ Desde F1.9, la imagen lleva `despliegue/agente/managed-settings.json` en `/etc/c
   - El `spawn` de `claude` usará `cwd: /datos/repos/boveda`. Con el `WORKDIR` de la imagen (`/datos`), `blockReadsOutsideWorkingDirectories` dejaría leer todo `/datos`.
   - Una prueba con credencial real comprobará que se deniegan Bash, Edit fuera de la bóveda, la lectura de `/proc` y un enlace simbólico de la bóveda hacia fuera.
   - La skill y los agentes de la bóveda siguen cargando su texto como contexto (RS9). Por eso `Agent` y `Skill` están en `deny`.
+
+## Memoria (RF11)
+
+Desde F1.12, la memoria es un archivo por conversación en `03 Resources/Memoria/AAAA-MM/` de la bóveda. El formato está en el `README.md` de esa carpeta, y Giskard en local escribe igual siguiendo el `CLAUDE.md` de la bóveda. No hay índice, porque fusionarlo entre casa y Railway daría conflictos: lo arma quien lee.
+
+- **`servidor/agente/src/memoria/`** es un módulo puro, sin rutas HTTP ni git, que recibe la raíz de la bóveda.
+  - `construirEntrada` valida, sanea y rechaza secretos. El nombre del archivo lo genera el servidor, nunca el modelo.
+  - `escribirEntrada` crea la carpeta del mes y escribe con `wx`, sin sobrescribir ni seguir enlaces.
+  - `leerMemoria` lee de la más reciente a la más antigua y examina como mucho cuatro candidatas por entrada pedida.
+    - Salta enlaces, archivos de más de 4 KB, inválidos o con secretos.
+    - Salta también las entradas cuyo nombre no corresponde a su fecha, su primer tema y su conversación, y las que tienen fecha en el futuro. Así nadie se cuela la primera con un nombre inventado.
+    - Anota hasta 50 descartadas, con la ruta saneada y el motivo, sin el contenido.
+  - El saneado quita los caracteres invisibles (formato, etiquetas, selectores de variación) y cambia los espacios raros por espacios normales.
+  - `armarContexto` pone delante un aviso fijo de que son datos y no órdenes. Envuelve cada entrada en `<memoria-dato-<nonce>>`, con un nonce aleatorio por llamada, neutraliza esa etiqueta dentro del texto y recorta al presupuesto empezando por lo más antiguo (RS9).
+- **El filtro de secretos (RS4)** busca patrones de tokens de GitHub, Anthropic, AWS y Slack, claves privadas, `Bearer` y tiras largas que parecen aleatorias. Tendrá falsos negativos. La persona ve la memoria en los diffs de la bóveda.
+- **Riesgo aceptado (RS9).** Un texto leído en una conversación puede acabar resumido en la memoria y volver en la siguiente. El aviso, el nonce, el presupuesto pequeño y la revisión en git lo reducen, pero no lo eliminan.
+- **Pendiente para F2.6.**
+  - Leer la memoria al empezar y escribirla al acabar cada conversación.
+  - El contexto entra como dato del usuario, nunca en el prompt de sistema, y sin pasar `nonce`, que existe solo para las pruebas.
+  - Las rutas de las descartadas no van al modelo, y a los logs solo saneadas.
+  - Si `proyecto` se usa como ruta, se resuelve con `realpath` dentro de `01 Projects`.
+  - Hacer el commit y el push donde se decida.
+  - Quién la escribe en Railway, el modelo con Write o el servidor, está en las decisiones pendientes.
+
+## Copias y recuperación (RS7)
+
+Desde F1.10. Análisis en `docs/investigacion/2026-12-06-copias-de-la-boveda.md`.
+
+- **Copia fuera de GitHub.** Una tarea programada de tu ordenador («Trantor - copias de repositorios») ejecuta cada día `despliegue/copias/copiar-repositorios.ps1`. Mantiene un mirror de `boveda` y `trantor` y guarda un `git bundle --all` verificado por día en `<destino>\bundles`. Guarda al menos 7 y borra los de más de 30 días. Si falla, o si un repositorio lleva más de 3 días sin copia, deja `ERROR-COPIAS.txt` en el Escritorio y en el destino.
+- **Lejos de Giskard (RS2), con un límite.** La tarea no ejecuta el checkout, sino una copia instalada en `%LOCALAPPDATA%\Trantor\copias` por `despliegue/copias/instalar-tarea.ps1`, que muestra su SHA256. Un cambio en el script no se aplica hasta que lo reinstalas tú. Desde Railway, Giskard no llega a tu ordenador. Pero esa carpeta y la tarea las puede cambiar cualquier proceso que corra con tu usuario, incluida una sesión local de Claude Code. Riesgo aceptado: protegerlas de verdad exige permisos de administrador. Se revisa cuando Giskard trabaje en local sin nadie delante.
+- **El destino guarda la bóveda en claro.** No lo pongas en una carpeta compartida ni sincronizada con terceros (RS11). En un disco externo, mejor cifrado con BitLocker.
+- **URL de los repositorios.** Solo admite `https` sin credenciales o rutas locales, y git no puede usar otros protocolos. El registro y los avisos ocultan cualquier credencial que aparezca en una URL.
+- **Sin credenciales nuevas (RS4).** Usa tu git y tu Credential Manager. La tarea corre como tú, solo con la sesión iniciada y sin elevar permisos, y git no puede abrir ventanas de credenciales.
+- **Historia reescrita.** El mirror sigue a GitHub con `--prune`. Si alguien reescribe o borra la historia, los bundles anteriores la conservan durante 30 días.
+- **Copias del volumen de Railway.** No hay ninguna: el espacio de trabajo está en Hobby y Railway solo las permite en Pro. Tampoco contarían para RS7, porque no salen del proyecto y se borran al limpiar el volumen.
+
+### Si falla el volumen `/datos`
+
+1. Crea un volumen nuevo montado en `/datos` en el servicio `trantor` y redespliega. Si hay una copia de Railway, restáurala desde la pestaña Backups.
+2. Al arrancar, `sincronizar-repositorios.sh` vuelve a clonar `boveda` y `trantor` (F1.5).
+3. Se pierden `/datos/claude` (sesiones y ajustes de usuario de Claude Code; los que mandan van en la imagen) y lo que el agente hubiera escrito sin subir. Cuánto puede ser eso depende de la decisión pendiente «Cómo escribe el agente en la bóveda». Cuando exista `boveda-giskard`, se añade a la lista de la tarea.
+
+### Si se pierde GitHub o la bóveda
+
+1. Toma el último `boveda-AAAA-MM-DD.bundle` de `<destino>\bundles` y restáuralo con `git clone <bundle> boveda`.
+2. Apunta el remoto al nuevo repositorio con `git -C boveda remote set-url origin <url>` y sube con `git push --mirror`.
+3. Para `trantor`, igual.
 
 ## Propuestas sin confirmar
 

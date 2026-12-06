@@ -4,7 +4,7 @@ set -eu
 [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] || unset CLAUDE_CODE_OAUTH_TOKEN
 [ -n "${ANTHROPIC_API_KEY:-}" ] || unset ANTHROPIC_API_KEY
 [ -n "${GITHUB_TOKEN_LECTURA:-}" ] || unset GITHUB_TOKEN_LECTURA
-[ -n "${SECRETO_AGENTE:-}" ] || unset SECRETO_AGENTE
+[ -n "${CLAVE_PUBLICA_WEB:-}" ] || unset CLAVE_PUBLICA_WEB
 
 for variable in RAILWAY_PUBLIC_DOMAIN RAILWAY_TCP_PROXY_DOMAIN; do
   eval "valor=\${$variable:-}"
@@ -22,6 +22,16 @@ for variable in GITHUB_TOKEN GH_TOKEN; do
   fi
   unset "$variable"
 done
+
+if [ -n "${SECRETO_AGENTE:-}" ]; then
+  echo "error: SECRETO_AGENTE ya no se usa desde F1.13; bórrala del servicio en Railway" >&2
+  exit 64
+fi
+if [ -n "${CLAVE_PRIVADA_WEB:-}" ]; then
+  echo "error: CLAVE_PRIVADA_WEB no puede estar en el servicio del agente; vive solo en el servicio web" >&2
+  exit 64
+fi
+unset SECRETO_AGENTE CLAVE_PRIVADA_WEB
 
 for variable in ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY; do
   eval "valor=\${$variable:-}"
@@ -42,7 +52,7 @@ if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && [ -z "${ANTHROPIC_API_KEY:-}" ]; the
   exit 64
 fi
 
-for credencial in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY GITHUB_TOKEN_LECTURA SECRETO_AGENTE; do
+for credencial in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY GITHUB_TOKEN_LECTURA CLAVE_PUBLICA_WEB; do
   eval "valor=\${$credencial:-}"
   case "$valor" in
     *[[:space:]\"\']*)
@@ -67,22 +77,22 @@ if [ -n "${GITHUB_TOKEN_LECTURA:-}" ]; then
   esac
 fi
 
-if [ -n "${SECRETO_AGENTE:-}" ]; then
-  case "$SECRETO_AGENTE" in
+if [ -n "${CLAVE_PUBLICA_WEB:-}" ]; then
+  case "$CLAVE_PUBLICA_WEB" in
     *[!A-Za-z0-9_-]*)
-      echo "error: SECRETO_AGENTE solo puede tener A-Z, a-z, 0-9, _ o -; genera otro en base64url o hexadecimal" >&2
+      echo "error: CLAVE_PUBLICA_WEB solo puede tener A-Z, a-z, 0-9, _ o -; copia la clave pública que imprime generar-claves" >&2
       exit 64
       ;;
   esac
-  if [ "${#SECRETO_AGENTE}" -lt 43 ]; then
-    echo "error: SECRETO_AGENTE es demasiado corto; genera uno con al menos 32 bytes aleatorios" >&2
+  if [ "${#CLAVE_PUBLICA_WEB}" -ne 43 ]; then
+    echo "error: CLAVE_PUBLICA_WEB debe tener 43 caracteres; copia la clave pública que imprime generar-claves" >&2
     exit 64
   fi
 fi
 
 sincronizar() {
   if [ -n "${GITHUB_TOKEN_LECTURA:-}" ]; then
-    "$@" env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u SECRETO_AGENTE sincronizar-repositorios
+    "$@" env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u CLAVE_PUBLICA_WEB sincronizar-repositorios
   else
     echo "aviso: falta GITHUB_TOKEN_LECTURA; no se clonan ni se actualizan los repositorios" >&2
   fi

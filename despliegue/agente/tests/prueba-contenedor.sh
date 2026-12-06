@@ -33,6 +33,22 @@ if ! docker build -q -t "$IMAGEN" -f "$DIRECTORIO_AGENTE/Dockerfile" "$RAIZ" >/d
   exit 1
 fi
 
+generar_par() {
+  docker run --rm --entrypoint node "$IMAGEN" -e "
+const { privateKey, publicKey } = require('node:crypto').generateKeyPairSync('ed25519');
+console.log(publicKey.export({ format: 'jwk' }).x + ' ' + privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64url'));
+"
+}
+par="$(generar_par)"
+CLAVE_PUBLICA="${par% *}"
+CLAVE_PRIVADA="${par#* }"
+otro_par="$(generar_par)"
+OTRA_CLAVE_PRIVADA="${otro_par#* }"
+if [ "${#CLAVE_PUBLICA}" -ne 43 ] || [ -z "$CLAVE_PRIVADA" ] || [ -z "$OTRA_CLAVE_PRIVADA" ]; then
+  echo "FALLO no se generan las claves de prueba"
+  exit 1
+fi
+
 salida="$(docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e ANTHROPIC_API_KEY="$CLAVE_FALSA" "$IMAGEN" true 2>&1)"
 codigo=$?
 if [ "$codigo" -ne 0 ] && echo "$salida" | grep -q CLAUDE_CODE_OAUTH_TOKEN && echo "$salida" | grep -q ANTHROPIC_API_KEY; then
@@ -202,6 +218,10 @@ for esperado in \
   "deny Read(//home/**)" \
   "deny Read(//opt/**)" \
   "deny Read(//datos/claude/**)" \
+  "deny Edit(//proc/**)" \
+  "deny Edit(//sys/**)" \
+  "deny Write(//proc/**)" \
+  "deny Write(//sys/**)" \
   "deny Edit(//datos/claude/**)" \
   "deny Edit(//datos/repos/trantor/**)" \
   "deny Edit(//datos/repos/boveda/.git/**)"; do
@@ -234,24 +254,42 @@ fi
 
 salida="$(docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" "$IMAGEN" 2>&1)"
 codigo=$?
-if [ "$codigo" -ne 0 ] && menciona "$salida" SECRETO_AGENTE; then
-  aprobar "el servidor se niega a arrancar sin SECRETO_AGENTE"
+if [ "$codigo" -ne 0 ] && menciona "$salida" CLAVE_PUBLICA_WEB; then
+  aprobar "el servidor se niega a arrancar sin CLAVE_PUBLICA_WEB"
 else
-  suspender "sin SECRETO_AGENTE: código $codigo, salida: $salida"
+  suspender "sin CLAVE_PUBLICA_WEB: código $codigo, salida: $salida"
 fi
 
-for malo in "zqxw zqxw" '"zqxw"' "$(printf 'zqxw\nzqxw')" "zqxw" "zqxwzqxwzqxwzqxwzqxwzqxwzqxwzqxwzqxwzqxwzqxw+"; do
-  salida="$(docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e "SECRETO_AGENTE=$malo" "$IMAGEN" true 2>&1)"
+for malo in "zqxw zqxw" '"zqxw"' "$(printf 'zqxw\nzqxw')" "zqxw" "zqxwzqxwzqxwzqxwzqxwzqxwzqxwzqxwzqxwzqxwzq+"; do
+  salida="$(docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e "CLAVE_PUBLICA_WEB=$malo" "$IMAGEN" true 2>&1)"
   codigo=$?
-  if [ "$codigo" -ne 0 ] && menciona "$salida" SECRETO_AGENTE && ! menciona "$salida" zqxw; then
-    aprobar "se niega a arrancar con SECRETO_AGENTE mal pegada y no enseña su valor"
+  if [ "$codigo" -ne 0 ] && menciona "$salida" CLAVE_PUBLICA_WEB && ! menciona "$salida" zqxw; then
+    aprobar "se niega a arrancar con CLAVE_PUBLICA_WEB mal pegada y no enseña su valor"
   else
-    suspender "SECRETO_AGENTE mal pegada: código $codigo, salida: $salida"
+    suspender "CLAVE_PUBLICA_WEB mal pegada: código $codigo, salida: $salida"
+  fi
+done
+
+salida="$(docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e CLAVE_PUBLICA_WEB="$(printf 'A%.0s' $(seq 43))" "$IMAGEN" 2>&1)"
+codigo=$?
+if [ "$codigo" -ne 0 ] && menciona "$salida" CLAVE_PUBLICA_WEB; then
+  aprobar "el servidor se niega a arrancar con una CLAVE_PUBLICA_WEB que no es una clave Ed25519"
+else
+  suspender "con una clave de ceros: código $codigo, salida: $salida"
+fi
+
+for variable in SECRETO_AGENTE CLAVE_PRIVADA_WEB; do
+  salida="$(docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e CLAVE_PUBLICA_WEB="$CLAVE_PUBLICA" -e "$variable=$SECRETO_FALSO" "$IMAGEN" true 2>&1)"
+  codigo=$?
+  if [ "$codigo" -ne 0 ] && menciona "$salida" "$variable" && ! menciona "$salida" "$SECRETO_FALSO"; then
+    aprobar "se niega a arrancar con $variable puesta y no enseña su valor"
+  else
+    suspender "con $variable puesta: código $codigo, salida: $salida"
   fi
 done
 
 for variable in RAILWAY_PUBLIC_DOMAIN RAILWAY_TCP_PROXY_DOMAIN; do
-  salida="$(docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e SECRETO_AGENTE="$SECRETO_FALSO" -e "$variable=agente.example.com" "$IMAGEN" true 2>&1)"
+  salida="$(docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e CLAVE_PUBLICA_WEB="$CLAVE_PUBLICA" -e "$variable=agente.example.com" "$IMAGEN" true 2>&1)"
   codigo=$?
   if [ "$codigo" -ne 0 ] && menciona "$salida" "$variable"; then
     aprobar "se niega a arrancar con $variable: el agente no se publica"
@@ -267,7 +305,7 @@ else
 fi
 
 docker network create "$RED" >/dev/null
-docker run -d --name "$VOLUMEN-contenedor" --network "$RED" --network-alias agente -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e SECRETO_AGENTE="$SECRETO_FALSO" "$IMAGEN" >/dev/null 2>&1
+docker run -d --name "$VOLUMEN-contenedor" --network "$RED" --network-alias agente -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e CLAVE_PUBLICA_WEB="$CLAVE_PUBLICA" "$IMAGEN" >/dev/null 2>&1
 listo=""
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   if docker logs "$VOLUMEN-contenedor" 2>&1 | grep -q "escuchando"; then
@@ -318,25 +356,43 @@ else
 fi
 
 pedir_salud() {
-  docker run --rm --network "$RED" --entrypoint node "$IMAGEN" -e "fetch('http://agente:8090/salud', { headers: process.argv[1] ? { authorization: process.argv[1] } : {} }).then((r) => console.log(r.status), (e) => console.log('error', e.cause?.code ?? e.message))" "$1" 2>&1
+  docker run --rm --network "$RED" -e PRIVADA="$1" --entrypoint node "$IMAGEN" -e "
+const crypto = require('node:crypto');
+import('/opt/agente/src/firma.js')
+  .then(async (firma) => {
+    const privada = process.env.PRIVADA ? crypto.createPrivateKey({ key: Buffer.from(process.env.PRIVADA, 'base64url'), format: 'der', type: 'pkcs8' }) : null;
+    const cabeceras = privada ? firma.firmarPeticion(privada, { metodo: 'GET', ruta: '/salud' }) : {};
+    const primera = await fetch('http://agente:8090/salud', { headers: cabeceras });
+    const repetida = await fetch('http://agente:8090/salud', { headers: cabeceras });
+    console.log(primera.status + ' ' + repetida.status);
+  })
+  .catch((error) => console.log('error', error.cause?.code ?? error.message));
+" 2>&1
 }
-sin_secreto="$(pedir_salud "")"
-con_otro="$(pedir_salud "Bearer otro_secreto_que_no_es_el_bueno_0123456789abcdef")"
-con_secreto="$(pedir_salud "Bearer $SECRETO_FALSO")"
-if [ "$sin_secreto" = "401" ] && [ "$con_otro" = "401" ]; then
-  aprobar "desde otro servicio, sin el secreto responde 401"
+sin_firma="$(pedir_salud "")"
+con_otra="$(pedir_salud "$OTRA_CLAVE_PRIVADA")"
+firmada="$(pedir_salud "$CLAVE_PRIVADA")"
+if [ "$sin_firma" = "401 401" ] && [ "$con_otra" = "401 401" ]; then
+  aprobar "desde otro servicio, sin firma o con otra clave responde 401"
 else
-  suspender "sin el secreto: '$sin_secreto', con otro: '$con_otro'"
+  suspender "sin firma: '$sin_firma', con otra clave: '$con_otra'"
 fi
-if [ "$con_secreto" = "204" ]; then
-  aprobar "desde otro servicio, con el secreto /salud responde 204"
+if [ "$firmada" = "204 401" ]; then
+  aprobar "desde otro servicio, una petición firmada responde 204 y repetida responde 401"
 else
-  suspender "con el secreto: '$con_secreto'"
+  suspender "con la firma buena: '$firmada'"
 fi
-if docker logs "$VOLUMEN-contenedor" 2>&1 | grep -qF "$SECRETO_FALSO"; then
-  suspender "los logs del servidor enseñan el secreto"
+if docker logs "$VOLUMEN-contenedor" 2>&1 | grep -qF -e "$CLAVE_PRIVADA" -e "$TOKEN_FALSO"; then
+  suspender "los logs del servidor enseñan una clave o un token"
 else
-  aprobar "los logs del servidor no enseñan el secreto"
+  aprobar "los logs del servidor no enseñan claves ni tokens"
+fi
+
+entorno_claude="$(docker exec --user agente "$VOLUMEN-contenedor" node -e "import('/opt/agente/src/entorno-claude.js').then((m) => console.log(Object.keys(m.entornoParaClaude(process.env)).sort().join(' ')))" 2>&1)"
+if [ "$entorno_claude" = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR DISABLE_AUTOUPDATER GIT_TERMINAL_PROMPT HOME PATH" ]; then
+  aprobar "en la imagen, el entorno para claude solo lleva la lista blanca"
+else
+  suspender "entorno para claude en la imagen: $entorno_claude"
 fi
 
 inicio="$(date +%s)"

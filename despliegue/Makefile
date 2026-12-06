@@ -5,10 +5,12 @@ HADOLINT := hadolint/hadolint:v2.12.0@sha256:30a8fd2e785ab6176eed53f74769e04f125
 
 test:
 	sh agente/tests/prueba-contenedor.sh
+	sh agente/tests/prueba-enlace-proc.sh
 	sh prueba-tailscale/tests/prueba-contenedor.sh
+	@if command -v powershell >/dev/null 2>&1; then powershell -NoProfile -ExecutionPolicy Bypass -File copias/tests/prueba-copias.ps1; else echo "prueba-copias omitida: no hay powershell"; fi
 
 lint:
-	docker run --rm -v "$(CURDIR)/agente:/mnt" -w /mnt $(SHELLCHECK) entrypoint.sh credencial-github.sh sincronizar-repositorios.sh tests/prueba-contenedor.sh
+	docker run --rm -v "$(CURDIR)/agente:/mnt" -w /mnt $(SHELLCHECK) entrypoint.sh credencial-github.sh sincronizar-repositorios.sh tests/prueba-contenedor.sh tests/prueba-enlace-proc.sh
 	docker run --rm -v "$(CURDIR)/prueba-tailscale:/mnt" -w /mnt $(SHELLCHECK) arrancar.sh tests/prueba-contenedor.sh
 	docker run --rm -i $(HADOLINT) hadolint --ignore DL3008 - < agente/Dockerfile
 	docker run --rm -i $(HADOLINT) hadolint --ignore DL3008 - < prueba-tailscale/Dockerfile

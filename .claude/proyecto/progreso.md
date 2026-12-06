@@ -18,11 +18,11 @@ Servidor, bóveda, repositorios, autenticación y secretos bien puestos desde el
 - [x] **F1.6** · tú · Configurar el límite de uso duro de Railway. (RS8) · 2026-12-06: límite duro puesto en Workspace Settings → Usage antes de dejar el agente encendido.
 - [x] **F1.7** · mixto · Poner autenticación y variables de entorno antes de exponer nada. (RS3, RS4) · 2026-12-06: acceso por Tailscale decidido y probado en Railway (HTTPS en `*.ts.net`, PWA instalable y micrófono, sin nada público); 2FA activo en GitHub y Railway; secretos solo en variables, con `.env.example`. Montarlo en el servicio web pasa a F2.2.
 - [x] **F1.8** · agentes · Ejecutar el agente sin root y en un servicio separado de la web. (RS6) · 2026-12-06: desde v0.3.0 el contenedor solo es root al arrancar, y después `tini`, `node` y el resto corren como `agente`, sin capacidades ni programas setuid (uid 1001 en los logs de Railway). El servidor interno escucha en `[::]:8090` y pide `SECRETO_AGENTE`, y el arranque se niega a seguir si hay dominio público. Railway ha retirado Config as Code, así que el build usa `RAILWAY_DOCKERFILE_PATH`.
-- [ ] **F1.9** · mixto · Definir los permisos del agente: qué hace solo y qué exige confirmación. (RS5)
-- [ ] **F1.10** · mixto · Configurar las copias de seguridad de la bóveda. (RS7)
-- [ ] **F1.11** · tú · Probar el ciclo local primero: trabajar en casa, push, y pull en Railway.
-- [ ] **F1.12** · agentes · Implementar la memoria entre conversaciones guardada en la bóveda. (RF11)
-- [ ] **F1.13** · agentes · Separar el uid del servidor interno del de `claude`, o pasarle `SECRETO_AGENTE` en un archivo que `agente` no pueda leer. Hay que hacerlo antes de F2.6, y cómo se hace está en las decisiones pendientes. (RS6, RS9)
+- [x] **F1.9** · mixto · Definir los permisos del agente: qué hace solo y qué exige confirmación. (RS5) · 2026-12-06: desde v0.4.0 la imagen lleva `/etc/claude-code/managed-settings.json` de root (decisión «sin Bash»): solo reglas y hooks gestionados, `dontAsk`, sin bypass, Bash, web, MCP, Agent ni Skill; lee la bóveda y Trantor y edita solo la bóveda. Git, borrar y archivar, por el servidor tras el «sí». Copia comprobada en el build de Railway; la prueba de comportamiento con credencial pasa a F2.6.
+- [x] **F1.10** · mixto · Configurar las copias de seguridad de la bóveda. (RS7) · 2026-12-06: tarea programada diaria en tu ordenador que guarda bundles verificados de `boveda` y `trantor` en `C:\Copias\trantor` (30 días, mínimo 7) y deja `ERROR-COPIAS.txt` en el Escritorio si falla; primera copia comprobada. Sin copias del volumen de Railway porque el plan es Hobby. Recuperación en `arquitectura.md`.
+- [x] **F1.11** · tú · Probar el ciclo local primero: trabajar en casa, push, y pull en Railway. · 2026-12-06: nota de prueba subida desde casa a `00 Inbox`, `railway restart` y el mismo commit en `/datos/repos/boveda`; nota borrada después. Railway solo hace pull al arrancar, y `railway restart` se queda esperando un healthcheck que el servicio no tiene: se corta con Ctrl+C.
+- [x] **F1.12** · agentes · Implementar la memoria entre conversaciones guardada en la bóveda. (RF11) · 2026-12-06: formato de un archivo por conversación en `03 Resources/Memoria/AAAA-MM/`, documentado en la bóveda, y módulo `servidor/agente/src/memoria/` que valida, sanea, filtra secretos, escribe sin sobrescribir, lee con límites y arma el contexto como dato con nonce (RS4, RS9); 104 pruebas en verde y `/revisar-seguridad` atendido. Conectarlo a la conversación pasa a F2.6, y quién escribe y cuándo se guarda quedan en las decisiones pendientes.
+- [ ] **F1.13** · agentes · Cambiar `SECRETO_AGENTE` por firmas Ed25519 del servicio web, verificadas con `CLAVE_PUBLICA_WEB` (hora, nonce, método, ruta y hash del cuerpo). Lanzar `claude` con un entorno en lista blanca, añadir `deny` de Edit y Write sobre `/proc/**` y `/sys/**`, y probar que un enlace de la bóveda hacia `/proc` no se lee. Separar uids queda para antes de un token de escritura o de Bash (decisión del 2026-12-06). (RS4, RS6, RS9)
 
 ## Fase 2: asistente de voz mínimo
 
@@ -33,7 +33,7 @@ Botón de hablar, ElevenLabs para la voz, y el agente de Railway lee y escribe e
 - [ ] **F2.3** · agentes · Conectar la transcripción de la voz. (RF2)
 - [ ] **F2.4** · agentes · Conectar ElevenLabs para la voz de salida. (RF3)
 - [ ] **F2.5** · agentes · Añadir la voz local de respaldo y el botón para elegir entre ElevenLabs y voz local. (RF3)
-- [ ] **F2.6** · agentes · Hacer que el agente de Railway lea y escriba en la bóveda desde la PWA.
+- [ ] **F2.6** · agentes · Hacer que el agente de Railway lea y escriba en la bóveda desde la PWA. Lanzar `claude` con `cwd: /datos/repos/boveda` y probar con credencial real que se deniegan Bash, Edit fuera de la bóveda, leer `/proc` y un enlace simbólico hacia fuera. (RS5)
 - [ ] **F2.7** · tú · Probar en el móvil el ciclo completo: hablar, guardar en el inbox y recibir la respuesta hablada.
 
 ## Fase 3: autoevolución

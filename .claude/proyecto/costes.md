@@ -13,6 +13,10 @@ El servidor debería caber en los 20 USD de uso que incluye el plan Pro de Railw
 
 Precios de https://docs.railway.com/pricing/plans, consultados el 2026-12-05.
 
+- **Plan actual: Hobby.** La API de Railway lo confirma el 2026-12-06. Hobby cuesta 5 USD al mes con 5 USD de uso incluidos y volúmenes de hasta 5 GB, y no tiene copias del volumen ni programadas ni manuales. La tabla de arriba y la decisión del 2026-12-05 cuentan con Pro.
+- **Copias del volumen (Pro):** se cobran como el volumen, 0,15 USD por GB al mes, solo por los datos propios de cada copia. Con `/datos` en ~112 MB, son céntimos.
+- **Copias en tu ordenador (F1.10):** gratis.
+
 - **Servidor interno del agente (F1.8):** el proceso Node en reposo usa unos 18 MB, medido en Docker local el 2026-12-06. Son menos de 0,20 USD al mes.
 - **Límite de gasto:** el límite de uso duro de Railway se configura antes de dejar nada encendido.
 - **ElevenLabs:** el plan de pago más barato tiene créditos limitados; la voz local cubre cuando se agotan.
