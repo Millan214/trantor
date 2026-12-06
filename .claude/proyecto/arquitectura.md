@@ -91,7 +91,7 @@ Es la frontera entre el servicio web y el del agente (RS6). El código está en 
 Desde F1.9, la imagen lleva `despliegue/agente/managed-settings.json` en `/etc/claude-code/`, a nombre de root y con permisos 0644. Manda sobre cualquier `settings.json` de la bóveda o de Trantor, y las reglas y los hooks de esos archivos no cuentan. Ver la decisión del 2026-12-06.
 
 - **Qué hace solo.** Lee la bóveda (`/datos/repos/boveda`, que será su directorio de trabajo) y Trantor (`/datos/repos/trantor`), y edita solo la bóveda, fuera de `.git`.
-- **Qué tiene denegado.** Bash, WebFetch, WebSearch, MCP, plugins de mercados y `bypassPermissions`. Tampoco lee fuera de los directorios de trabajo, como `/proc`, `/etc` o `/datos/claude`, y desde F1.13 tiene un `deny` explícito de Edit y Write sobre `/proc` y `/sys`. Falta probar con credencial real que un enlace de la bóveda hacia `/proc` no se lee (`despliegue/agente/tests/prueba-enlace-proc.sh`).
+- **Qué tiene denegado.** Bash, WebFetch, WebSearch, MCP, plugins de mercados y `bypassPermissions`. Tampoco lee fuera de los directorios de trabajo, como `/proc`, `/etc` o `/datos/claude`, y desde F1.13 tiene un `deny` explícito de Edit sobre `/proc` y `/sys`, que cubre también Write: Claude Code no admite reglas `Write(ruta)` y avisa si las ve. Falta probar con credencial real que un enlace de la bóveda hacia `/proc` no se lee (`despliegue/agente/tests/prueba-enlace-proc.sh`).
 - **Modo `dontAsk`.** Lo que no está permitido se deniega sin esperar.
 - **Qué pasa por el «sí».** Git, borrar y archivar los hará el servidor, tras el «sí» por voz (F2.6).
 - **`CLAUDE_CONFIG_DIR=/datos/claude`.** Es escribible por `agente`, así que sus ajustes de usuario no cuentan.
