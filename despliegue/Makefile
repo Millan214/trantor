@@ -7,5 +7,5 @@ test:
 	sh agente/tests/prueba-contenedor.sh
 
 lint:
-	docker run --rm -v "$(CURDIR)/agente:/mnt" -w /mnt $(SHELLCHECK) entrypoint.sh tests/prueba-contenedor.sh
+	docker run --rm -v "$(CURDIR)/agente:/mnt" -w /mnt $(SHELLCHECK) entrypoint.sh credencial-github.sh sincronizar-repositorios.sh tests/prueba-contenedor.sh
 	docker run --rm -i $(HADOLINT) hadolint --ignore DL3008 - < agente/Dockerfile
