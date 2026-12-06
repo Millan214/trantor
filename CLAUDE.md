@@ -22,8 +22,8 @@ El plan original está archivado en `docs/historico/plan-inicial-2026-12-05.md`.
 
 ## Estado
 
-- Fase 1 (Railway y bóveda), sin pasos terminados.
-- Stack sin confirmar.
+- Fase 1 (Railway y bóveda) cerrada el 2026-12-06 con v0.5.1. Fase actual: 2 (asistente de voz mínimo).
+- Stack: TypeScript en todo, servidor Node y PWA en React con Vite (decisión del 2026-12-06).
 
 ## Herramientas
 

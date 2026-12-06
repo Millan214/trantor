@@ -133,45 +133,39 @@ Pasado un minuto, en `C:\Copias\trantor\bundles` tienen que estar `boveda-<fecha
 
 ## 7. Dónde lo dejamos (2026-12-06)
 
-Versión en producción: **v0.5.0** (despliegue desde `master`). Fase 1: todos los pasos hechos menos **F1.13**, que está hecho y desplegado salvo una prueba.
+Versión en producción: **v0.5.1** (despliegue desde `master`). La fase 1 está cerrada y la fase actual es la 2.
 
-### Terminar F1.13
+### La clave privada de la web
 
-1. **Trae la rama del paso.** Tiene dos commits sin fusionar: quitan las reglas `Write(...)` de `managed-settings.json` y hacen que la prueba falle si Claude Code avisa de una regla.
-   ```powershell
-   git -C C:\proyectos\trantor switch feature/fase-1-13
-   ```
-2. **La clave privada.** Copia `clave-web.pem` del USB a `%USERPROFILE%\.trantor\` y bórrala del USB. Si no la tienes, genera un par nuevo. El comando imprime solo la clave pública. Ponla en Railway como `CLAVE_PUBLICA_WEB` y redespliega:
-   ```powershell
-   cd C:\proyectos\trantor\servidor\agente; npm ci; npm run build; node dist/src/herramientas/generar-claves.js
-   ```
-   Si la ruta de `dist` no existe, mira `"scripts"` en `servidor/agente/package.json`.
-3. **La prueba con credencial.** Con el PC viejo daba `401 Invalid bearer token`: el token no se pegó entero o no valía. Con Docker Desktop abierto:
-   ```powershell
-   claude setup-token
-   ```
-   ```powershell
-   $env:CLAUDE_CODE_OAUTH_TOKEN = [Net.NetworkCredential]::new("", (Read-Host -AsSecureString "Token de claude setup-token")).Password
-   ```
-   ```powershell
-   $env:PRUEBA_CON_CREDENCIAL = "1"; & "C:\Program Files\Git\bin\sh.exe" despliegue/agente/tests/prueba-enlace-proc.sh
-   ```
-   ```powershell
-   Remove-Item Env:CLAUDE_CODE_OAUTH_TOKEN, Env:PRUEBA_CON_CREDENCIAL
-   ```
-   Tiene que terminar con `ok    un enlace de la bóveda hacia /proc no deja leer el entorno de otro proceso`. Un token nuevo no invalida el de Railway.
+Hace falta en F2.2. Copia `clave-web.pem` del USB a `%USERPROFILE%\.trantor\` y bórrala del USB. Si no la tienes, genera un par nuevo. El comando imprime solo la clave pública. Ponla en Railway como `CLAVE_PUBLICA_WEB` y redespliega:
+```powershell
+cd C:\proyectos\trantor\servidor\agente; npm ci; npm run build; node dist/src/herramientas/generar-claves.js
+```
 
-   Si el `401` sigue, prueba con una clave de API en lugar del token: `$env:ANTHROPIC_API_KEY = [Net.NetworkCredential]::new("", (Read-Host -AsSecureString "Clave")).Password`. Pon solo una de las dos.
-4. **Cuando dé ok, dile a Claude Code:** «la prueba del enlace ha dado ok; fusiona feature/fase-1-13 y saca v0.5.1». Así Railway pierde las reglas `Write`. Después lanza `/cerrar-paso F1.13`, que cierra la fase 1.
+### Repetir la prueba con credencial
+
+`make test` omite `prueba-enlace-proc.sh` porque necesita una credencial real de Claude. Para pasarla, con Docker Desktop abierto y desde la carpeta de Trantor:
+```powershell
+claude setup-token
+```
+```powershell
+$env:CLAUDE_CODE_OAUTH_TOKEN = [Net.NetworkCredential]::new("", (Read-Host -AsSecureString "Token de claude setup-token")).Password
+```
+```powershell
+$env:PRUEBA_CON_CREDENCIAL = "1"; & "C:\Program Files\Git\bin\sh.exe" despliegue/agente/tests/prueba-enlace-proc.sh
+```
+```powershell
+Remove-Item Env:CLAUDE_CODE_OAUTH_TOKEN, Env:PRUEBA_CON_CREDENCIAL
+```
+Tiene que terminar con `ok    un enlace de la bóveda hacia /proc no deja leer el entorno de otro proceso`. Pega el token entero: si sale `401 Invalid bearer token`, es que se cortó. Un token nuevo no invalida el de Railway.
 
 ### Preguntas sin contestar
 
 - ¿Se borra `TS_AUTHKEY` del servicio `trantor` en Railway? Parece un resto de la prueba de Tailscale.
-- ¿Se corrige el `CHANGELOG.md`? Faltan F1.10, F1.11 y esta guía, y una línea de 0.5.0 pone F1.12 donde debería decir F1.13.
 
 ### Lo siguiente
 
-Decisiones pendientes en `.claude/decisions.md`: quién escribe la memoria en Railway y cuándo se guarda, cómo escribe el agente en la bóveda, la voz, dónde vive la pieza de RS2, la app de escritorio y el reloj. La fase 2 empieza con `/siguiente-paso` cuando F1.13 esté cerrado.
+Decisiones pendientes en `.claude/decisions.md`: quién escribe la memoria en Railway y cuándo se guarda, cómo escribe el agente en la bóveda, la voz, dónde vive la pieza de RS2, la app de escritorio y el reloj. La fase 2 empieza con `/siguiente-paso`.
 
 ## Lo que no hace falta en el PC
 
