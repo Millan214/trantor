@@ -3,6 +3,16 @@ set -eu
 
 [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] || unset CLAUDE_CODE_OAUTH_TOKEN
 [ -n "${ANTHROPIC_API_KEY:-}" ] || unset ANTHROPIC_API_KEY
+[ -n "${GITHUB_TOKEN_LECTURA:-}" ] || unset GITHUB_TOKEN_LECTURA
+
+for variable in GITHUB_TOKEN GH_TOKEN; do
+  eval "valor=\${$variable:-}"
+  if [ -n "$valor" ]; then
+    echo "error: $variable la leen otras herramientas por su cuenta y no está permitida; el acceso a GitHub va solo en GITHUB_TOKEN_LECTURA" >&2
+    exit 64
+  fi
+  unset "$variable"
+done
 
 for variable in ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY; do
   eval "valor=\${$variable:-}"
@@ -23,7 +33,7 @@ if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && [ -z "${ANTHROPIC_API_KEY:-}" ]; the
   exit 64
 fi
 
-for credencial in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY; do
+for credencial in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY GITHUB_TOKEN_LECTURA; do
   eval "valor=\${$credencial:-}"
   case "$valor" in
     *[[:space:]\"\']*)
@@ -34,10 +44,35 @@ for credencial in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY; do
 done
 unset valor
 
+if [ -n "${GITHUB_TOKEN_LECTURA:-}" ]; then
+  case "$GITHUB_TOKEN_LECTURA" in
+    github_pat_*[!A-Za-z0-9_]*)
+      echo "error: GITHUB_TOKEN_LECTURA tiene caracteres que no son de un token de GitHub; vuelve a copiarlo" >&2
+      exit 64
+      ;;
+    github_pat_?*) ;;
+    *)
+      echo "error: GITHUB_TOKEN_LECTURA no es un token de grano fino (empiezan por github_pat_); crea uno de solo lectura" >&2
+      exit 64
+      ;;
+  esac
+fi
+
+sincronizar() {
+  if [ -n "${GITHUB_TOKEN_LECTURA:-}" ]; then
+    "$@" sincronizar-repositorios
+  else
+    echo "aviso: falta GITHUB_TOKEN_LECTURA; no se clonan ni se actualizan los repositorios" >&2
+  fi
+  unset GITHUB_TOKEN_LECTURA
+}
+
 if [ "$(id -u)" = "0" ]; then
   mkdir -p "$CLAUDE_CONFIG_DIR"
   find /datos -xdev ! -user agente -exec chown -h agente:agente {} +
+  sincronizar gosu agente
   exec gosu agente "$@"
 fi
 
+sincronizar env
 exec "$@"
