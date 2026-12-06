@@ -2,7 +2,6 @@
 name: decidir
 description: Para una decisión de diseño de Trantor difícil de cambiar. El arquitecto evalúa las opciones, el revisor de seguridad las contrasta con RS1–RS12 y un abogado del diablo argumenta contra la favorita; resume acuerdos y desacuerdos y anota la decisión.
 argument-hint: [la decisión, por ejemplo "FastAPI o Node para el servidor"]
-disable-model-invocation: true
 ---
 
 Decisión: $ARGUMENTS

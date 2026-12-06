@@ -43,7 +43,7 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 
 | Servicio | Construcción | Root Directory | Watch paths | Reinicio | Dominios | Volumen | Variables |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `trantor` (agente) | `RAILWAY_DOCKERFILE_PATH=despliegue/agente/Dockerfile` | vacío (raíz del repositorio) | `/despliegue/agente/**`, `/servidor/agente/**` | On Failure | ninguno, ni proxy TCP | `/datos` | `CLAUDE_CODE_OAUTH_TOKEN` (o `ANTHROPIC_API_KEY` de respaldo), `GITHUB_TOKEN_LECTURA`, `SECRETO_AGENTE` |
+| `trantor` (agente) | `RAILWAY_DOCKERFILE_PATH=despliegue/agente/Dockerfile` | vacío (raíz del repositorio) | `/despliegue/agente/**`, `/servidor/agente/**` | On Failure | ninguno, ni proxy TCP | `/datos`, sin copias programadas: el plan Hobby no las permite (2026-12-06) | `CLAUDE_CODE_OAUTH_TOKEN` (o `ANTHROPIC_API_KEY` de respaldo), `GITHUB_TOKEN_LECTURA`, `SECRETO_AGENTE` |
 - Acceso a GitHub con tokens de grano fino: uno de solo lectura para los repositorios buenos y, cuando haga falta escribir, otro que solo escribe en los repositorios aparte. Sin GitHub Pro.
 - Lo dicho sobre contenedores y volúmenes viene de extractos de búsqueda, sin abrir la documentación completa. Compruébalo antes de basar código en ello.
 
@@ -94,6 +94,30 @@ Desde F1.9, la imagen lleva `despliegue/agente/managed-settings.json` en `/etc/c
   - El `spawn` de `claude` usará `cwd: /datos/repos/boveda`. Con el `WORKDIR` de la imagen (`/datos`), `blockReadsOutsideWorkingDirectories` dejaría leer todo `/datos`.
   - Una prueba con credencial real comprobará que se deniegan Bash, Edit fuera de la bóveda, la lectura de `/proc` y un enlace simbólico de la bóveda hacia fuera.
   - La skill y los agentes de la bóveda siguen cargando su texto como contexto (RS9). Por eso `Agent` y `Skill` están en `deny`.
+
+## Copias y recuperación (RS7)
+
+Desde F1.10. Análisis en `docs/investigacion/2026-12-06-copias-de-la-boveda.md`.
+
+- **Copia fuera de GitHub.** Una tarea programada de tu ordenador («Trantor - copias de repositorios») ejecuta cada día `despliegue/copias/copiar-repositorios.ps1`. Mantiene un mirror de `boveda` y `trantor` y guarda un `git bundle --all` verificado por día en `<destino>\bundles`. Guarda al menos 7 y borra los de más de 30 días. Si falla, o si un repositorio lleva más de 3 días sin copia, deja `ERROR-COPIAS.txt` en el Escritorio y en el destino.
+- **Lejos de Giskard (RS2), con un límite.** La tarea no ejecuta el checkout, sino una copia instalada en `%LOCALAPPDATA%\Trantor\copias` por `despliegue/copias/instalar-tarea.ps1`, que muestra su SHA256. Un cambio en el script no se aplica hasta que lo reinstalas tú. Desde Railway, Giskard no llega a tu ordenador. Pero esa carpeta y la tarea las puede cambiar cualquier proceso que corra con tu usuario, incluida una sesión local de Claude Code. Riesgo aceptado: protegerlas de verdad exige permisos de administrador. Se revisa cuando Giskard trabaje en local sin nadie delante.
+- **El destino guarda la bóveda en claro.** No lo pongas en una carpeta compartida ni sincronizada con terceros (RS11). En un disco externo, mejor cifrado con BitLocker.
+- **URL de los repositorios.** Solo admite `https` sin credenciales o rutas locales, y git no puede usar otros protocolos. El registro y los avisos ocultan cualquier credencial que aparezca en una URL.
+- **Sin credenciales nuevas (RS4).** Usa tu git y tu Credential Manager. La tarea corre como tú, solo con la sesión iniciada y sin elevar permisos, y git no puede abrir ventanas de credenciales.
+- **Historia reescrita.** El mirror sigue a GitHub con `--prune`. Si alguien reescribe o borra la historia, los bundles anteriores la conservan durante 30 días.
+- **Copias del volumen de Railway.** No hay ninguna: el espacio de trabajo está en Hobby y Railway solo las permite en Pro. Tampoco contarían para RS7, porque no salen del proyecto y se borran al limpiar el volumen.
+
+### Si falla el volumen `/datos`
+
+1. Crea un volumen nuevo montado en `/datos` en el servicio `trantor` y redespliega. Si hay una copia de Railway, restáurala desde la pestaña Backups.
+2. Al arrancar, `sincronizar-repositorios.sh` vuelve a clonar `boveda` y `trantor` (F1.5).
+3. Se pierden `/datos/claude` (sesiones y ajustes de usuario de Claude Code; los que mandan van en la imagen) y lo que el agente hubiera escrito sin subir. Cuánto puede ser eso depende de la decisión pendiente «Cómo escribe el agente en la bóveda». Cuando exista `boveda-giskard`, se añade a la lista de la tarea.
+
+### Si se pierde GitHub o la bóveda
+
+1. Toma el último `boveda-AAAA-MM-DD.bundle` de `<destino>\bundles` y restáuralo con `git clone <bundle> boveda`.
+2. Apunta el remoto al nuevo repositorio con `git -C boveda remote set-url origin <url>` y sube con `git push --mirror`.
+3. Para `trantor`, igual.
 
 ## Propuestas sin confirmar
 
