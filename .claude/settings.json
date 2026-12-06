@@ -17,10 +17,6 @@
       "Bash(git reset --hard *)"
     ],
     "ask": [
-      "Bash(git push *)",
-      "Bash(git merge *)",
-      "Bash(railway *)",
-      "Bash(gh *)",
       "Edit(/.github/**)",
       "Write(/.github/**)",
       "Edit(/.claude/settings.json)",
