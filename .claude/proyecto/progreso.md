@@ -22,6 +22,7 @@ Servidor, bóveda, repositorios, autenticación y secretos bien puestos desde el
 - [ ] **F1.10** · mixto · Configurar las copias de seguridad de la bóveda. (RS7)
 - [ ] **F1.11** · tú · Probar el ciclo local primero: trabajar en casa, push, y pull en Railway.
 - [ ] **F1.12** · agentes · Implementar la memoria entre conversaciones guardada en la bóveda. (RF11)
+- [ ] **F1.13** · agentes · Separar el uid del servidor interno del de `claude`, o pasarle `SECRETO_AGENTE` en un archivo que `agente` no pueda leer. Hay que hacerlo antes de F2.6, y cómo se hace está en las decisiones pendientes. (RS6, RS9)
 
 ## Fase 2: asistente de voz mínimo
 
