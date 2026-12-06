@@ -112,10 +112,13 @@ export function construirEntrada(entrada: DatosDeConversacion, ahora: Date): Ent
     `temas: ${datos.temas.join(", ")}`,
   ];
   const contenido = `---\n${frontmatter.join("\n")}\n---\n${cuerpo}`;
-  const marca = `${fecha.slice(0, 10)}T${fecha.slice(11, 19).replaceAll(":", "")}Z`;
-  const nombre = `${marca}-${slugDe(datos.temas)}-${datos.conversacion.slice(0, 8)}.md`;
-  interpretarEntrada(contenido);
-  return { rutaRelativa: `${CARPETA_MEMORIA}/${fecha.slice(0, 7)}/${nombre}`, contenido };
+  return { rutaRelativa: rutaDeEntrada(interpretarEntrada(contenido)), contenido };
+}
+
+export function rutaDeEntrada(entrada: Entrada): string {
+  const marca = `${entrada.fecha.slice(0, 10)}T${entrada.fecha.slice(11, 19).replaceAll(":", "")}Z`;
+  const nombre = `${marca}-${slugDe(entrada.temas)}-${entrada.conversacion.slice(0, 8)}.md`;
+  return `${CARPETA_MEMORIA}/${entrada.fecha.slice(0, 7)}/${nombre}`;
 }
 
 function leerFrontmatter(lineas: string[]): Map<string, string> {

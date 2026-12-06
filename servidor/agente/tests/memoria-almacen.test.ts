@@ -7,6 +7,7 @@ import { construirEntrada } from "../src/memoria/entrada.js";
 import { escribirEntrada, leerMemoria } from "../src/memoria/almacen.js";
 import { AHORA, datosValidos } from "./memoria-apoyo.js";
 
+const FUTURO = new Date("2030-01-01T00:00:00Z");
 let raiz: string;
 let fuera: string;
 let memoria: string;
@@ -30,7 +31,7 @@ function entradaDe(minutos: number, resumen = `Conversación ${minutos}.`) {
 
 test("lo que se escribe se vuelve a leer", async () => {
   await escribirEntrada(raiz, entradaDe(0));
-  const { entradas, descartadas } = await leerMemoria(raiz, { maxEntradas: 10 });
+  const { entradas, descartadas } = await leerMemoria(raiz, { maxEntradas: 10, ahora: FUTURO });
   assert.equal(entradas.length, 1);
   assert.equal(entradas[0]?.resumen, "Conversación 0.");
   assert.deepEqual(descartadas, []);
@@ -70,12 +71,12 @@ test("no escribe si la carpeta de memoria es un enlace hacia fuera", async () =>
 
 test("sin carpeta de memoria la lectura devuelve vacío", async () => {
   await rm(memoria, { recursive: true });
-  assert.deepEqual(await leerMemoria(raiz, { maxEntradas: 10 }), { entradas: [], descartadas: [] });
+  assert.deepEqual(await leerMemoria(raiz, { maxEntradas: 10, ahora: FUTURO }), { entradas: [], descartadas: [] });
 });
 
 test("lee de la más reciente a la más antigua, también entre meses, y respeta el máximo", async () => {
   for (const minutos of [0, 60 * 24 * 30, 5, 10]) await escribirEntrada(raiz, entradaDe(minutos));
-  const { entradas } = await leerMemoria(raiz, { maxEntradas: 3 });
+  const { entradas } = await leerMemoria(raiz, { maxEntradas: 3, ahora: FUTURO });
   assert.deepEqual(
     entradas.map((entrada) => entrada.resumen),
     [`Conversación ${60 * 24 * 30}.`, "Conversación 10.", "Conversación 5."],
@@ -96,11 +97,53 @@ test("salta enlaces, archivos grandes, inválidos, con secretos y con otros nomb
   await writeFile(join(fuera, "2027-01", "2027-01-01T000000Z-fuera-3f2b8c1e.md"), valida);
   await symlink(join(fuera, "2027-01"), join(memoria, "2027-01"));
 
-  const { entradas, descartadas } = await leerMemoria(raiz, { maxEntradas: 10 });
+  const { entradas, descartadas } = await leerMemoria(raiz, { maxEntradas: 10, ahora: FUTURO });
 
   assert.deepEqual(entradas.map((entrada) => entrada.resumen), ["Conversación 0."]);
   assert.equal(descartadas.length, 6);
   for (const descartada of descartadas) {
     assert.doesNotMatch(descartada.motivo, /borra todo|ghp_|Conversación/);
   }
+});
+
+test("no escribe si la ruta no corresponde al contenido", async () => {
+  const entrada = entradaDe(0);
+  const otraRuta = entrada.rutaRelativa.replace("T143005Z", "T235959Z");
+  await assert.rejects(escribirEntrada(raiz, { ...entrada, rutaRelativa: otraRuta }));
+});
+
+test("salta una entrada cuyo nombre no corresponde a su contenido", async () => {
+  await mkdir(join(memoria, "2099-12"));
+  await writeFile(join(memoria, "2099-12", "2099-12-31T235959Z-voz-3f2b8c1e.md"), entradaDe(0).contenido);
+  const { entradas, descartadas } = await leerMemoria(raiz, { maxEntradas: 10, ahora: FUTURO });
+  assert.deepEqual(entradas, []);
+  assert.match(descartadas[0]?.motivo ?? "", /no corresponde/);
+});
+
+test("salta una entrada con fecha en el futuro", async () => {
+  await escribirEntrada(raiz, entradaDe(60));
+  await escribirEntrada(raiz, entradaDe(0));
+  const { entradas, descartadas } = await leerMemoria(raiz, { maxEntradas: 10, ahora: AHORA });
+  assert.deepEqual(entradas.map((entrada) => entrada.resumen), ["Conversación 0."]);
+  assert.match(descartadas[0]?.motivo ?? "", /futuro/);
+});
+
+test("examina como mucho cuatro candidatas por entrada pedida", async () => {
+  await escribirEntrada(raiz, entradaDe(0));
+  for (let minuto = 50; minuto < 55; minuto += 1) {
+    await writeFile(join(memoria, "2026-12", `2026-12-06T14${minuto}00Z-basura-3f2b8c1e.md`), "basura\n");
+  }
+  const { entradas, descartadas } = await leerMemoria(raiz, { maxEntradas: 1, ahora: FUTURO });
+  assert.deepEqual(entradas, []);
+  assert.equal(descartadas.length, 4);
+});
+
+test("limita las descartadas y no deja saltos de línea en sus rutas", async () => {
+  await mkdir(join(memoria, "2026-12"));
+  for (let numero = 0; numero < 60; numero += 1) {
+    await writeFile(join(memoria, "2026-12", `raro\n${numero}.md`), "x");
+  }
+  const { descartadas } = await leerMemoria(raiz, { maxEntradas: 10, ahora: FUTURO });
+  assert.equal(descartadas.length, 50);
+  assert.ok(descartadas.every((descartada) => !descartada.ruta.includes("\n")));
 });

@@ -8,6 +8,7 @@ import {
   NOMBRE_DE_ENTRADA,
   NOMBRE_DE_MES,
   interpretarEntrada,
+  rutaDeEntrada,
   type Entrada,
   type EntradaParaEscribir,
 } from "./entrada.js";
@@ -29,6 +30,9 @@ interface Candidata {
 }
 
 const SOLO_LECTURA_SIN_ENLACES = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
+const MAXIMO_DESCARTADAS = 50;
+const CANDIDATAS_POR_ENTRADA = 4;
+const TOLERANCIA_DE_RELOJ_MS = 10 * 60_000;
 
 function codigoDe(error: unknown): string | undefined {
   return error instanceof Error && "code" in error ? String(error.code) : undefined;
@@ -56,7 +60,9 @@ function partesDeRuta(rutaRelativa: string): { mes: string; nombre: string } {
 
 export async function escribirEntrada(raiz: string, entrada: EntradaParaEscribir): Promise<string> {
   const { mes, nombre } = partesDeRuta(entrada.rutaRelativa);
-  interpretarEntrada(entrada.contenido);
+  if (rutaDeEntrada(interpretarEntrada(entrada.contenido)) !== entrada.rutaRelativa) {
+    throw new ErrorDeMemoria("la ruta no corresponde a la fecha, el tema y la conversación de la entrada");
+  }
   const carpetaMes = join(await carpetaDeMemoria(raiz), mes);
   try {
     await mkdir(carpetaMes, { mode: 0o755 });
@@ -76,27 +82,44 @@ export async function escribirEntrada(raiz: string, entrada: EntradaParaEscribir
   return destino;
 }
 
-async function leerCandidata(candidata: Candidata): Promise<Entrada> {
+async function leerCandidata(candidata: Candidata, limite: number): Promise<Entrada> {
   const archivo = await open(candidata.absoluta, SOLO_LECTURA_SIN_ENLACES);
   try {
     const estado = await archivo.stat();
     if (!estado.isFile()) throw new ErrorDeMemoria("no es un archivo normal");
     if (estado.size > MAXIMO_ARCHIVO) throw new ErrorDeMemoria(`el archivo pasa de ${MAXIMO_ARCHIVO} bytes`);
-    return interpretarEntrada(await archivo.readFile("utf8"));
+    const entrada = interpretarEntrada(await archivo.readFile("utf8"));
+    if (rutaDeEntrada(entrada) !== candidata.ruta) {
+      throw new ErrorDeMemoria("el nombre no corresponde a la fecha, el tema y la conversación de la entrada");
+    }
+    if (Date.parse(entrada.fecha) > limite) throw new ErrorDeMemoria("la fecha está en el futuro");
+    return entrada;
   } finally {
     await archivo.close();
   }
 }
 
-export async function leerMemoria(raiz: string, opciones: { maxEntradas: number }): Promise<Memoria> {
+function rutaLegible(ruta: string): string {
+  return ruta.replace(/[^\p{L}\p{N} ._/-]/gu, "?").slice(0, 120);
+}
+
+function descartar(memoria: Memoria, ruta: string, motivo: string): void {
+  if (memoria.descartadas.length < MAXIMO_DESCARTADAS) memoria.descartadas.push({ ruta: rutaLegible(ruta), motivo });
+}
+
+export async function leerMemoria(
+  raiz: string,
+  opciones: { maxEntradas: number; ahora?: Date },
+): Promise<Memoria> {
   const memoria: Memoria = { entradas: [], descartadas: [] };
+  const limite = (opciones.ahora ?? new Date()).getTime() + TOLERANCIA_DE_RELOJ_MS;
   let carpeta: string;
   try {
     carpeta = await carpetaDeMemoria(raiz);
   } catch (error) {
     if (codigoDe(error) === "ENOENT") return memoria;
     if (error instanceof ErrorDeMemoria) {
-      memoria.descartadas.push({ ruta: CARPETA_MEMORIA, motivo: error.message });
+      descartar(memoria, CARPETA_MEMORIA, error.message);
       return memoria;
     }
     throw error;
@@ -107,15 +130,15 @@ export async function leerMemoria(raiz: string, opciones: { maxEntradas: number 
     if (!NOMBRE_DE_MES.test(mes.name)) continue;
     const rutaMes = `${CARPETA_MEMORIA}/${mes.name}`;
     if (!mes.isDirectory()) {
-      memoria.descartadas.push({ ruta: rutaMes, motivo: "no es una carpeta normal" });
+      descartar(memoria, rutaMes, "no es una carpeta normal");
       continue;
     }
     for (const archivo of await readdir(join(carpeta, mes.name), { withFileTypes: true })) {
       const ruta = `${rutaMes}/${archivo.name}`;
       if (!NOMBRE_DE_ENTRADA.test(archivo.name)) {
-        memoria.descartadas.push({ ruta, motivo: "nombre no válido" });
+        descartar(memoria, ruta, "nombre no válido");
       } else if (!archivo.isFile()) {
-        memoria.descartadas.push({ ruta, motivo: "no es un archivo normal" });
+        descartar(memoria, ruta, "no es un archivo normal");
       } else {
         candidatas.push({ ruta, nombre: archivo.name, absoluta: join(carpeta, mes.name, archivo.name) });
       }
@@ -123,13 +146,12 @@ export async function leerMemoria(raiz: string, opciones: { maxEntradas: number 
   }
 
   candidatas.sort((una, otra) => (una.nombre < otra.nombre ? 1 : una.nombre > otra.nombre ? -1 : 0));
-  for (const candidata of candidatas) {
+  for (const candidata of candidatas.slice(0, opciones.maxEntradas * CANDIDATAS_POR_ENTRADA)) {
     if (memoria.entradas.length >= opciones.maxEntradas) break;
     try {
-      memoria.entradas.push(await leerCandidata(candidata));
+      memoria.entradas.push(await leerCandidata(candidata, limite));
     } catch (error) {
-      const motivo = error instanceof ErrorDeMemoria ? error.message : "no se pudo leer";
-      memoria.descartadas.push({ ruta: candidata.ruta, motivo });
+      descartar(memoria, candidata.ruta, error instanceof ErrorDeMemoria ? error.message : "no se pudo leer");
     }
   }
   return memoria;

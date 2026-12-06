@@ -50,3 +50,20 @@ for (const normal of [
     assert.equal(pareceSecreto(normal), false);
   });
 }
+
+test("quita caracteres de etiqueta y selectores de variación, y cambia espacios raros por espacios normales", () => {
+  assert.equal(sanearTexto("ho\u{E0041}\u{E0042}la️͏ a b　c"), "hola a b c");
+});
+
+for (const secreto of [
+  "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc",
+  "sk-proj-" + "a1B2c3D4e5".repeat(3),
+  "sk_live_" + "abcdefghijklmnop12",
+  "f".repeat(20) + "0123456789abcdef".repeat(3),
+  "password: hunter2hunter2",
+  "contraseña=Supercalifragil",
+]) {
+  test(`reconoce también ${secreto.slice(0, 12)}…`, () => {
+    assert.equal(pareceSecreto(`antes ${secreto} después`), true);
+  });
+}
