@@ -13,6 +13,7 @@ El servidor debería caber en los 20 USD de uso que incluye el plan Pro de Railw
 
 Precios de https://docs.railway.com/pricing/plans, consultados el 2026-12-05.
 
+- **Servidor interno del agente (F1.8):** el proceso Node en reposo usa unos 18 MB, medido en Docker local el 2026-12-06. Son menos de 0,20 USD al mes.
 - **Límite de gasto:** el límite de uso duro de Railway se configura antes de dejar nada encendido.
 - **ElevenLabs:** el plan de pago más barato tiene créditos limitados; la voz local cubre cuando se agotan.
 - **Tokens:** el escaneo de seguridad y el modo consejo consumen tokens. El escaneo se limita a los cambios de cada rama.

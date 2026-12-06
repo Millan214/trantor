@@ -1,3 +1,13 @@
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS construccion
+
+WORKDIR /construccion
+COPY servidor/agente/package.json servidor/agente/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY servidor/agente/tsconfig.json ./
+COPY servidor/agente/src ./src
+COPY servidor/agente/tests ./tests
+RUN npm test
+
 FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 
 ARG CLAUDE_CODE_VERSION=2.1.337
@@ -24,12 +34,15 @@ ENV DISABLE_AUTOUPDATER=1 \
     GIT_CONFIG_VALUE_1=/usr/local/bin/credencial-github \
     REPOSITORIOS="Millan214/boveda Millan214/trantor"
 
-COPY entrypoint.sh /entrypoint.sh
-COPY credencial-github.sh /usr/local/bin/credencial-github
-COPY sincronizar-repositorios.sh /usr/local/bin/sincronizar-repositorios
-RUN chmod 0755 /entrypoint.sh /usr/local/bin/credencial-github /usr/local/bin/sincronizar-repositorios
+COPY despliegue/agente/entrypoint.sh /entrypoint.sh
+COPY despliegue/agente/credencial-github.sh /usr/local/bin/credencial-github
+COPY despliegue/agente/sincronizar-repositorios.sh /usr/local/bin/sincronizar-repositorios
+COPY servidor/agente/package.json /opt/agente/package.json
+COPY --from=construccion /construccion/dist/src /opt/agente/src
+RUN chmod 0755 /entrypoint.sh /usr/local/bin/credencial-github /usr/local/bin/sincronizar-repositorios \
+ && find / -xdev -type f -perm /6000 -exec chmod a-s {} +
 
 WORKDIR /datos
 
-ENTRYPOINT ["tini", "--", "/entrypoint.sh"]
-CMD ["sleep", "infinity"]
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["node", "/opt/agente/src/principal.js"]
