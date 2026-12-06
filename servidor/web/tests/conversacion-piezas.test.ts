@@ -44,7 +44,7 @@ test("como mucho N turnos por minuto y dispositivo", () => {
 });
 
 test("el turno junta el audio y se niega a pasar del límite", () => {
-  const turno = new Turno({ id: ID, proyecto: null, formato: "audio/mp4", dispositivo: "d1" }, 1000, 10);
+  const turno = new Turno({ id: ID, proyecto: null, formato: "audio/mp4", dispositivo: "d1" }, 1000, 10, 100);
   assert.equal(turno.agregar(Buffer.from("12345")), true);
   assert.equal(turno.agregar(Buffer.from("67890")), true);
   assert.equal(turno.agregar(Buffer.from("x")), false);
@@ -56,6 +56,14 @@ test("el turno junta el audio y se niega a pasar del límite", () => {
 
 test("el manejador provisional dice cuánto audio ha recibido y para qué proyecto", async () => {
   const base = { id: ID, formato: "audio/webm;codecs=opus" as const, audio: Buffer.alloc(0), dispositivo: "d1" };
-  assert.equal(await manejadorProvisional({ ...base, proyecto: null, duracionMs: 3400 }), "He recibido 3,4 s de audio para «Inbox». La transcripción llega en F2.3.");
-  assert.equal(await manejadorProvisional({ ...base, proyecto: "agua", duracionMs: 12_049 }), "He recibido 12,0 s de audio para «agua». La transcripción llega en F2.3.");
+  const cancelacion = new AbortController().signal;
+  assert.equal(await manejadorProvisional({ ...base, proyecto: null, duracionMs: 3400 }, cancelacion), "He recibido 3,4 s de audio para «Inbox». La transcripción llega en F2.3.");
+  assert.equal(await manejadorProvisional({ ...base, proyecto: "agua", duracionMs: 12_049 }, cancelacion), "He recibido 12,0 s de audio para «agua». La transcripción llega en F2.3.");
+});
+
+test("el turno se niega a pasar del número de tramas", () => {
+  const turno = new Turno({ id: ID, proyecto: null, formato: "audio/mp4", dispositivo: "d1" }, 0, 1000, 2);
+  assert.equal(turno.agregar(Buffer.from("a")), true);
+  assert.equal(turno.agregar(Buffer.from("b")), true);
+  assert.equal(turno.agregar(Buffer.from("c")), false);
 });

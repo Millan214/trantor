@@ -181,9 +181,9 @@ export async function instalarAcceso(aplicacion: Aplicacion, opciones: OpcionesD
       const ahora = opciones.ahora();
       const revocado = await almacen.darDeBaja(peticion.body.id, "revocado", ahora);
       if (revocado === null) return responderError(respuesta, "dispositivo-desconocido");
+      opciones.alRevocar(revocado.id);
       const propio = revocado.id === (peticion.dispositivo as Dispositivo).id;
       await registro.anotar("revocado", { dispositivo: revocado.id, nombre: revocado.nombre, detalle: propio ? "propio" : "otro" }, ahora);
-      opciones.alRevocar(revocado.id);
       if (propio) borrarCookie(respuesta);
       return { revocado: revocado.id };
     },

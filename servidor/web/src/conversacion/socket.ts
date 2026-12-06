@@ -11,9 +11,24 @@ import type { Conexion, RegistroDeConexiones } from "./conexiones.js";
 import { Turno } from "./turno.js";
 import type { ManejadorDeTurno } from "./turno.js";
 
-export type LimitesDeConversacion = { [clave in keyof typeof LIMITES]: number } & { margenMs: number };
+export type LimitesDeConversacion = { [clave in keyof typeof LIMITES]: number } & {
+  margenMs: number;
+  trozosPorTurno: number;
+  mensajesEnCola: number;
+  erroresSeguidos: number;
+  pensarMs: number;
+  salidaMaxima: number;
+};
 
-export const LIMITES_POR_DEFECTO: LimitesDeConversacion = { ...LIMITES, margenMs: 5_000 };
+export const LIMITES_POR_DEFECTO: LimitesDeConversacion = {
+  ...LIMITES,
+  margenMs: 5_000,
+  trozosPorTurno: 4_096,
+  mensajesEnCola: 64,
+  erroresSeguidos: 20,
+  pensarMs: 180_000,
+  salidaMaxima: 256 * 1024,
+};
 
 export interface OpcionesDeConversacion {
   guardia: Guardia;
@@ -24,8 +39,10 @@ export interface OpcionesDeConversacion {
   limites: LimitesDeConversacion;
 }
 
-const DEMASIADAS_CONEXIONES = 1008;
+const INCUMPLE_LAS_NORMAS = 1008;
 const DEMASIADOS_DATOS = 1009;
+const FALLO_INTERNO = 1011;
+const ERRORES_DEL_CLIENTE: ReadonlySet<CodigoDeErrorDeTurno> = new Set(["mensaje-invalido", "sin-turno"]);
 
 function comoBuffer(datos: RawData): Buffer {
   if (Buffer.isBuffer(datos)) return datos;
@@ -41,20 +58,36 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
   let pensando = false;
   let vivo = true;
   let pendientes = 0;
+  let enCola = 0;
+  let erroresSeguidos = 0;
+  let enCurso: AbortController | null = null;
+  let plazo: NodeJS.Timeout | undefined;
   let cola: Promise<void> = Promise.resolve();
   let silencio: NodeJS.Timeout | undefined;
   let duracion: NodeJS.Timeout | undefined;
 
   if (!opciones.conexiones.agregar(dispositivo.id, conexion)) {
-    socket.close(DEMASIADAS_CONEXIONES);
+    socket.close(INCUMPLE_LAS_NORMAS);
     return;
   }
 
   const abierto = (): boolean => socket.readyState === socket.OPEN;
   const enviar = (mensaje: MensajeServidor): void => {
-    if (abierto()) socket.send(JSON.stringify(mensaje));
+    if (!abierto()) return;
+    if (socket.bufferedAmount > limites.salidaMaxima) {
+      socket.terminate();
+      return;
+    }
+    socket.send(JSON.stringify(mensaje));
   };
   const fallar = (id: string | null, codigo: CodigoDeErrorDeTurno): void => {
+    if (ERRORES_DEL_CLIENTE.has(codigo)) {
+      erroresSeguidos += 1;
+      if (erroresSeguidos >= limites.erroresSeguidos) {
+        socket.close(INCUMPLE_LAS_NORMAS);
+        return;
+      }
+    }
     enviar({ tipo: "error", id, codigo, mensaje: MENSAJES_DE_ERROR[codigo] });
   };
   const soltarTurno = (): void => {
@@ -74,8 +107,14 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
   };
 
   async function sesionVigente(usar: boolean): Promise<boolean> {
-    const validacion = await opciones.guardia.validarSesion(token, usar);
-    if (validacion.estado === "valido") return true;
+    let validacion;
+    try {
+      validacion = await opciones.guardia.validarSesion(token, usar);
+    } catch {
+      socket.close(FALLO_INTERNO);
+      return false;
+    }
+    if (validacion.estado === "valido") return abierto();
     socket.close(validacion.estado === "caducado" ? CIERRES.caducado : CIERRES.revocado);
     return false;
   }
@@ -96,6 +135,7 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
       fallar(mensaje.id, "interno");
       return;
     }
+    if (!abierto()) return;
     if (!existe) {
       descartado = mensaje.id;
       fallar(mensaje.id, "proyecto-desconocido");
@@ -103,13 +143,19 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
     }
     const id = mensaje.id;
     descartado = null;
-    turno = new Turno({ id, proyecto: mensaje.proyecto, formato: mensaje.formato, dispositivo: dispositivo.id }, ahora(), limites.bytesPorTurno);
+    turno = new Turno(
+      { id, proyecto: mensaje.proyecto, formato: mensaje.formato, dispositivo: dispositivo.id },
+      ahora(),
+      limites.bytesPorTurno,
+      limites.trozosPorTurno,
+    );
     duracion = setTimeout(() => descartar(id, "demasiado-largo"), limites.duracionMs + limites.margenMs);
     vigilarSilencio(id);
     enviar({ tipo: "estado", id, estado: "recibiendo" });
   }
 
   function recibirAudio(trozo: Buffer): void {
+    if (trozo.length === 0) return;
     if (turno === null) {
       if (descartado === null) fallar(null, "sin-turno");
       return;
@@ -130,16 +176,31 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
     const completo = turno.completar(ahora());
     soltarTurno();
     pensando = true;
+    const control = new AbortController();
+    enCurso = control;
     enviar({ tipo: "estado", id, estado: "pensando" });
+    const acabar = (): boolean => {
+      if (enCurso !== control) return false;
+      clearTimeout(plazo);
+      enCurso = null;
+      pensando = false;
+      return true;
+    };
+    plazo = setTimeout(() => {
+      if (!acabar()) return;
+      control.abort();
+      fallar(id, "sin-respuesta");
+    }, limites.pensarMs);
     Promise.resolve()
-      .then(() => opciones.manejador(completo))
+      .then(() => opciones.manejador(completo, control.signal))
       .then(
-        (texto) => enviar({ tipo: "respuesta", id, texto }),
-        () => fallar(id, "interno"),
-      )
-      .finally(() => {
-        pensando = false;
-      });
+        (texto) => {
+          if (acabar()) enviar({ tipo: "respuesta", id, texto });
+        },
+        () => {
+          if (acabar()) fallar(id, "interno");
+        },
+      );
   }
 
   function cancelar(id: string): void {
@@ -154,23 +215,32 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
       return;
     }
     const mensaje = analizarMensajeCliente(datos.toString("utf8"));
-    if (mensaje === null) fallar(null, "mensaje-invalido");
-    else if (mensaje.tipo === "inicio") await empezar(mensaje);
+    if (mensaje === null) {
+      fallar(null, "mensaje-invalido");
+      return;
+    }
+    erroresSeguidos = 0;
+    if (mensaje.tipo === "inicio") await empezar(mensaje);
     else if (mensaje.tipo === "fin") terminar(mensaje.id);
     else cancelar(mensaje.id);
   }
 
   const latido = setInterval(() => {
-    void sesionVigente(false).then((vigente) => {
-      if (!vigente || !abierto()) return;
-      if (!vivo) {
-        socket.terminate();
-        return;
-      }
-      vivo = false;
-      socket.ping();
-    });
+    sesionVigente(false).then(
+      (vigente) => {
+        if (!vigente) return;
+        if (!vivo) {
+          socket.terminate();
+          return;
+        }
+        vivo = false;
+        socket.ping();
+      },
+      () => socket.terminate(),
+    );
   }, limites.pingMs);
+
+  socket.on("error", () => undefined);
 
   socket.on("pong", () => {
     vivo = true;
@@ -179,8 +249,13 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
   socket.on("message", (crudo: RawData, esBinario: boolean) => {
     const datos = comoBuffer(crudo);
     pendientes += datos.length;
+    enCola += 1;
     if (pendientes > limites.bytesPorTurno + limites.trama) {
       socket.close(DEMASIADOS_DATOS);
+      return;
+    }
+    if (enCola > limites.mensajesEnCola) {
+      socket.close(INCUMPLE_LAS_NORMAS);
       return;
     }
     cola = cola
@@ -188,12 +263,16 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
       .catch(() => fallar(null, "interno"))
       .finally(() => {
         pendientes -= datos.length;
+        enCola -= 1;
       });
   });
 
   socket.on("close", () => {
     clearInterval(latido);
     soltarTurno();
+    clearTimeout(plazo);
+    enCurso?.abort();
+    enCurso = null;
     opciones.conexiones.quitar(dispositivo.id, conexion);
   });
 }

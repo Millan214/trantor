@@ -12,7 +12,7 @@ export interface TurnoCompleto extends DatosDeTurno {
   duracionMs: number;
 }
 
-export type ManejadorDeTurno = (turno: TurnoCompleto) => Promise<string>;
+export type ManejadorDeTurno = (turno: TurnoCompleto, cancelacion: AbortSignal) => Promise<string>;
 
 export class Turno {
   private readonly trozos: Buffer[] = [];
@@ -22,6 +22,7 @@ export class Turno {
     private readonly datos: DatosDeTurno,
     private readonly inicio: number,
     private readonly maximoBytes: number,
+    private readonly maximoTrozos: number,
   ) {}
 
   get id(): string {
@@ -29,7 +30,7 @@ export class Turno {
   }
 
   agregar(trozo: Buffer): boolean {
-    if (this.bytes + trozo.length > this.maximoBytes) return false;
+    if (this.bytes + trozo.length > this.maximoBytes || this.trozos.length >= this.maximoTrozos) return false;
     this.trozos.push(trozo);
     this.bytes += trozo.length;
     return true;

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import WebSocket from "ws";
-import type { TurnoCompleto } from "../src/conversacion/turno.js";
+import type { ManejadorDeTurno, TurnoCompleto } from "../src/conversacion/turno.js";
 import type { LimitesDeConversacion } from "../src/conversacion/socket.js";
 import { INACTIVIDAD_MS } from "../src/acceso/tokens.js";
 import { INICIO, ORIGEN_DE_PRUEBA, USUARIO_DE_PRUEBA, emparejarPrimero, pedir, prepararEntorno } from "./apoyo.js";
@@ -19,7 +19,7 @@ let abiertos: WebSocket[];
 
 interface Preparacion {
   limites?: Partial<LimitesDeConversacion>;
-  manejador?: (turno: TurnoCompleto) => Promise<string>;
+  manejador?: ManejadorDeTurno;
 }
 
 async function preparar(preparacion: Preparacion = {}): Promise<void> {
@@ -343,4 +343,101 @@ test("GET /ws sin upgrade no responde nada útil", async () => {
   await preparar();
   const respuesta = await pedir(entorno.aplicacion, { url: "/ws", sesion: token, cabeceras: { origin: ORIGEN_DE_PRUEBA } });
   assert.equal(respuesta.statusCode, 404);
+});
+
+test("las tramas vacías no cuentan como audio ni mantienen vivo el turno", async () => {
+  await preparar({ limites: { silencioMs: 150 } });
+  const socket = await abrir();
+  const leer = lector(socket);
+  inicio(socket);
+  await leer();
+  const goteo = setInterval(() => socket.send(Buffer.alloc(0)), 20);
+  const error = await leer();
+  clearInterval(goteo);
+  assert.equal(error.codigo, "silencio");
+});
+
+test("un turno con demasiadas tramas se descarta aunque sean pequeñas", async () => {
+  await preparar({ limites: { trozosPorTurno: 3 } });
+  const socket = await abrir();
+  const leer = lector(socket);
+  inicio(socket);
+  await leer();
+  for (let indice = 0; indice < 4; indice += 1) socket.send(Buffer.from("x"));
+  assert.equal((await leer()).codigo, "demasiado-grande");
+});
+
+test("si se acumulan demasiados mensajes sin procesar, se cierra", async () => {
+  await preparar({ limites: { mensajesEnCola: 5 } });
+  entorno.cliente.respuesta = () => new Promise(() => undefined);
+  const socket = await abrir();
+  const cerrado = cierre(socket);
+  inicio(socket, { proyecto: "agua" });
+  for (let indice = 0; indice < 10; indice += 1) socket.send(Buffer.from("x"));
+  assert.equal(await cerrado, 1008);
+});
+
+test("muchos errores seguidos del cliente cierran el socket", async () => {
+  await preparar();
+  const socket = await abrir();
+  const cerrado = cierre(socket);
+  for (let indice = 0; indice < 25; indice += 1) socket.send("{");
+  assert.equal(await cerrado, 1008);
+});
+
+test("si el manejador tarda demasiado, error y se puede seguir", async () => {
+  let cancelado = false;
+  await preparar({
+    limites: { pensarMs: 100 },
+    manejador: (_turno, cancelacion) =>
+      new Promise(() => {
+        cancelacion.addEventListener("abort", () => {
+          cancelado = true;
+        });
+      }),
+  });
+  const socket = await abrir();
+  const leer = lector(socket);
+  inicio(socket);
+  await leer();
+  socket.send(JSON.stringify({ tipo: "fin", id: ID }));
+  await leer();
+  assert.deepEqual(await leer(), { tipo: "error", id: ID, codigo: "sin-respuesta", mensaje: "El asistente ha tardado demasiado en responder." });
+  assert.equal(cancelado, true);
+  inicio(socket, { id: OTRO });
+  assert.equal((await leer()).estado, "recibiendo");
+});
+
+test("al cerrarse el socket se cancela el manejador en marcha", async () => {
+  let cancelado = false;
+  await preparar({
+    manejador: (_turno, cancelacion) =>
+      new Promise(() => {
+        cancelacion.addEventListener("abort", () => {
+          cancelado = true;
+        });
+      }),
+  });
+  const socket = await abrir();
+  const leer = lector(socket);
+  inicio(socket);
+  await leer();
+  socket.send(JSON.stringify({ tipo: "fin", id: ID }));
+  await leer();
+  socket.close();
+  await once(socket, "close");
+  await new Promise((resolver) => setTimeout(resolver, 50));
+  assert.equal(cancelado, true);
+});
+
+test("si falla el disco al caducar en un latido, el socket se cierra y el proceso sigue", async () => {
+  await preparar({ limites: { pingMs: 50 } });
+  const socket = await abrir();
+  const { mkdir, rm: borrar } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  await borrar(join(entorno.carpeta, "dispositivos.json"));
+  await mkdir(join(entorno.carpeta, "dispositivos.json"));
+  const cerrado = cierre(socket);
+  entorno.reloj.ahora = INICIO + INACTIVIDAD_MS;
+  assert.equal(await cerrado, 1011);
 });

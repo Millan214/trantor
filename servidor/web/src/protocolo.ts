@@ -9,6 +9,7 @@ export const CODIGOS_DE_ERROR = [
   "demasiado-largo",
   "silencio",
   "demasiados-turnos",
+  "sin-respuesta",
   "interno",
 ] as const;
 
@@ -25,6 +26,7 @@ export const MENSAJES_DE_ERROR: Readonly<Record<CodigoDeErrorDeTurno, string>> =
   "demasiado-largo": "La grabación ha durado demasiado.",
   silencio: "No ha llegado audio en un rato y he cerrado el turno.",
   "demasiados-turnos": "Demasiados turnos seguidos. Espera un minuto.",
+  "sin-respuesta": "El asistente ha tardado demasiado en responder.",
   interno: "Algo ha fallado al procesar el turno.",
 };
 

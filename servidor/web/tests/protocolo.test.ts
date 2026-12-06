@@ -9,6 +9,7 @@ test("los formatos son una lista cerrada", () => {
 });
 
 test("cada código de error tiene su mensaje en español", () => {
+  assert.ok(CODIGOS_DE_ERROR.includes("sin-respuesta"));
   for (const codigo of CODIGOS_DE_ERROR) assert.ok((MENSAJES_DE_ERROR[codigo] ?? "").length > 0, codigo);
 });
 
