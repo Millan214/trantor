@@ -2,6 +2,19 @@
 
 Lo que hace falta para trabajar en Trantor y en la bóveda desde un ordenador nuevo. Versiones del PC anterior, el 2026-12-06. Sirven de referencia: no hace falta que coincidan.
 
+## Rutas
+
+Los comandos usan `C:\proyectos\trantor` y `C:\proyectos\boveda`, pero vale cualquier carpeta. Si usas otra, cámbiala en cada comando. Por ejemplo, en el segundo PC están en `D:\Z_DEV\AI ENABLED\asimov\`, y entonces las rutas con espacios van entre comillas.
+
+Lo único que depende de la ruta es la carpeta donde Claude Code guarda la memoria del proyecto: `%USERPROFILE%\.claude\projects\<ruta>\memory\`. `<ruta>` es la ruta de Trantor con `:`, `\`, `_` y los espacios cambiados por `-`:
+
+| Ruta de Trantor | Carpeta de memoria |
+| --- | --- |
+| `C:\proyectos\trantor` | `C--proyectos-trantor` |
+| `D:\Z_DEV\AI ENABLED\asimov\trantor` | `D--Z-DEV-AI-ENABLED-asimov-trantor` |
+
+Si dudas, abre Claude Code una vez en la carpeta de Trantor y mira cuál se ha creado en `%USERPROFILE%\.claude\projects\`.
+
 ## 0. Antes de dejar el PC viejo
 
 1. **Sube todo.** En cada repositorio:
@@ -13,7 +26,7 @@ Lo que hace falta para trabajar en Trantor y en la bóveda desde un ordenador nu
    ```
    No puede quedar nada sin commit ni ninguna rama «ahead». Si queda algo, haz push.
 2. **Guarda lo que no está en Git:**
-   - La memoria de Claude Code de este proyecto, en `%USERPROFILE%\.claude\projects\C--proyectos-trantor\memory\`. Son dos archivos pequeños y puedes copiarlos a mano.
+   - La memoria de Claude Code de este proyecto, en la carpeta de memoria que corresponde a la ruta del PC viejo (ver «Rutas»). Son unos pocos archivos pequeños y puedes copiarlos a mano.
    - `%USERPROFILE%\.claude\settings.json`, con tus ajustes globales de Claude Code: modelo, plugins y mercados.
    - `C:\proyectos\trantor-respaldo-claude\`, el flujo antiguo de agentes, por si lo quieres conservar.
    - `C:\Copias\trantor\`, las copias diarias (F1.10). Son opcionales, porque la tarea del PC nuevo empieza de cero.
@@ -25,21 +38,21 @@ Lo que hace falta para trabajar en Trantor y en la bóveda desde un ordenador nu
 
 ## 1. Programas
 
-Instálalos en este orden, en una PowerShell **como administrador**. Chocolatey va primero porque instala el resto.
+Instálalos en este orden, en una PowerShell **como administrador**. Chocolatey va primero porque instala el resto. Si ya tienes alguno, sáltalo.
 
 | Programa | Para qué | Versión anterior | Cómo |
 | --- | --- | --- | --- |
 | Chocolatey | Instalar lo demás | 2.7.1 | Comando de https://chocolatey.org/install (sección «Individual») |
 | Git for Windows | Repositorios. Incluye Git Bash y Git Credential Manager | 2.53 | `choco install git -y` |
 | Node.js | Servidor del agente (pide ≥ 22) | 24.14 | `choco install nodejs-lts -y` |
-| GNU Make | `make test` y `make lint` | — (faltaba en el PC anterior) | `choco install make -y` |
+| GNU Make | `make test` y `make lint` | 4.4.1 | `choco install make -y`, o sin administrador ni Chocolatey: `winget install --id ezwinports.make -e` |
 | Docker Desktop | Pruebas de los contenedores, lint y servidor en Docker | 27.3 | `choco install docker-desktop -y`, reiniciar y abrirlo una vez para aceptar las condiciones |
 | Railway CLI | Ver y ajustar Railway desde local | 5.77 | `npm install -g @railway/cli` |
 | Claude Code | El asistente de desarrollo | 2.1 | App de escritorio de Claude (https://claude.ai/download), o `npm install -g @anthropic-ai/claude-code` |
 
 PowerShell 5.1 ya viene con Windows y basta para las copias.
 
-Cierra y vuelve a abrir la terminal para que se actualice el `PATH`. Luego comprueba que todo responde:
+Cierra y vuelve a abrir la terminal para que se actualice el `PATH`. Luego comprueba que todo responde. `claude` solo responde si instalaste la CLI; con la app de escritorio no hace falta:
 
 ```powershell
 git --version; node --version; make --version; docker --version; railway --version; claude --version
@@ -78,18 +91,16 @@ git clone https://github.com/Millan214/boveda.git C:\proyectos\boveda
 git -C C:\proyectos\trantor switch develop
 ```
 
-Después enlaza Railway desde la carpeta de Trantor. Elige el proyecto `brilliant-determination`, el entorno `production` y el servicio `trantor`:
+Después enlaza Railway desde la carpeta de Trantor con el proyecto `brilliant-determination`, el entorno `production` y el servicio `trantor`:
 
 ```powershell
-cd C:\proyectos\trantor; railway link
+cd C:\proyectos\trantor; railway link --project brilliant-determination --environment production --service trantor
 ```
-
-Las rutas `C:\proyectos\trantor` y `C:\proyectos\boveda` importan: la memoria de Claude Code se guarda por ruta (`C--proyectos-trantor`), y la documentación usa esas rutas.
 
 ## 4. Lo que guardaste en el paso 0
 
-- **Memoria de Claude Code:** abre Claude Code una vez en `C:\proyectos\trantor` para que cree la carpeta del proyecto. Después copia los archivos a `%USERPROFILE%\.claude\projects\C--proyectos-trantor\memory\`.
-- **Ajustes globales:** copia `settings.json` a `%USERPROFILE%\.claude\`. Los plugins que tenga activos se vuelven a instalar solos o desde la app.
+- **Memoria de Claude Code:** son notas que Claude Code toma por su cuenta sobre ti y el proyecto (preferencias, correcciones, contexto que no está en el repositorio), y no viajan con Git. Sin ellas todo funciona, pero Claude Code las tiene que volver a aprender. Abre Claude Code una vez en la carpeta de Trantor para que cree la carpeta del proyecto, y copia los archivos a su carpeta de memoria (ver «Rutas»).
+- **Ajustes globales:** copia `settings.json` a `%USERPROFILE%\.claude\`. Los plugins que tenga activos se vuelven a instalar solos o desde la app. Si el PC nuevo ya tiene su propio `settings.json`, júntalos a mano en lugar de sobrescribirlo.
 - **`.claude/settings.local.json`** no se sube a Git. Se volverá a crear cuando apruebes permisos.
 
 ## 5. Copias diarias (F1.10, RS7)
@@ -110,9 +121,9 @@ Pasado un minuto, en `C:\Copias\trantor\bundles` tienen que estar `boveda-<fecha
 
 ## 6. Comprobación final
 
-1. Las pruebas pasan, con Docker Desktop abierto:
+1. Las pruebas y el linter pasan, con Docker Desktop abierto. La primera vez tardan varios minutos porque construyen las imágenes:
    ```powershell
-   cd C:\proyectos\trantor; make test
+   cd C:\proyectos\trantor; make test; make lint
    ```
 2. Railway responde y ves el servicio `trantor` con su volumen `/datos`:
    ```powershell
