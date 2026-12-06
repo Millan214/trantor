@@ -24,6 +24,7 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 - En su raíz, un archivo de instrucciones (AGENTS.md o CLAUDE.md) le dice al agente que guarde todo primero en `00 Inbox` y que lo depure solo cuando se le pida.
 - La memoria entre conversaciones (RF11) vive en `03 Resources/Memoria`.
 - **Regla fija:** pull antes de trabajar, push al acabar.
+- El agente de Railway solo lee `boveda` y Trantor. Escribe en repositorios aparte (`boveda-giskard`, `trantor-giskard`), y lleva los cambios a la rama principal la pieza de RS2 tras tu «sí», o tú desde casa. Ver la decisión del 2026-12-06.
 
 ## Local primero
 
@@ -36,6 +37,7 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 - Servidor ligero: guarda repositorios, bóveda y Claude Code. PySpark y las cargas pesadas se siguen ejecutando en tu ordenador.
 - Railway ejecuta contenedores, no máquinas virtuales: lo instalado a mano se pierde al redesplegar. Claude Code y las herramientas van en la imagen; solo el volumen persiste.
 - La plantilla Linux de Railway entra como root: hay que cambiarlo (RS6).
+- Acceso a GitHub con tokens de grano fino: uno de solo lectura para los repositorios buenos y, cuando haga falta escribir, otro que solo escribe en los repositorios aparte. Sin GitHub Pro.
 - Lo dicho sobre contenedores y volúmenes viene de extractos de búsqueda, sin abrir la documentación completa. Compruébalo antes de basar código en ello.
 
 ## Interfaces
