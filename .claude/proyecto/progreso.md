@@ -16,7 +16,7 @@ Servidor, bóveda, repositorios, autenticación y secretos bien puestos desde el
 - [x] **F1.4** · mixto · Desplegar el servidor en Railway con volumen y Claude Code en la imagen. · 2026-12-06: contenedor `despliegue/agente` desde `master` (v0.1.0), sin dominio público, volumen `/datos` persistente y `claude -p` como `agente` con el token de suscripción. Queda medir la RAM real y anotarla en `costes.md`.
 - [x] **F1.5** · mixto · Clonar la bóveda y los repositorios en el volumen, con un token de grano fino de solo lectura. (RS4) · 2026-12-06: desde v0.2.0 el arranque clona o actualiza `boveda` y `trantor` en `/datos/repos` con `GITHUB_TOKEN_LECTURA` (Contents de solo lectura, 90 días), que solo existe durante el arranque; comprobado en los logs de Railway. Renovar el token antes de que caduque.
 - [x] **F1.6** · tú · Configurar el límite de uso duro de Railway. (RS8) · 2026-12-06: límite duro puesto en Workspace Settings → Usage antes de dejar el agente encendido.
-- [ ] **F1.7** · mixto · Poner autenticación y variables de entorno antes de exponer nada. (RS3, RS4) · 2026-12-06: acceso decidido y probado en Railway (Tailscale, sin nada público). Falta activar el 2FA en GitHub y Railway, y montar Tailscale y los tokens por dispositivo en el servicio web cuando exista (F2.2).
+- [x] **F1.7** · mixto · Poner autenticación y variables de entorno antes de exponer nada. (RS3, RS4) · 2026-12-06: acceso por Tailscale decidido y probado en Railway (HTTPS en `*.ts.net`, PWA instalable y micrófono, sin nada público); 2FA activo en GitHub y Railway; secretos solo en variables, con `.env.example`. Montarlo en el servicio web pasa a F2.2.
 - [ ] **F1.8** · agentes · Ejecutar el agente sin root y en un servicio separado de la web. (RS6)
 - [ ] **F1.9** · mixto · Definir los permisos del agente: qué hace solo y qué exige confirmación. (RS5)
 - [ ] **F1.10** · mixto · Configurar las copias de seguridad de la bóveda. (RS7)
@@ -28,7 +28,7 @@ Servidor, bóveda, repositorios, autenticación y secretos bien puestos desde el
 Botón de hablar, ElevenLabs para la voz, y el agente de Railway lee y escribe en la bóveda. Sin autoevolución.
 
 - [ ] **F2.1** · tú · Confirmar el stack del servidor y de la interfaz.
-- [ ] **F2.2** · agentes · Crear la PWA con botón de hablar y selección de proyecto. (RF2)
+- [ ] **F2.2** · agentes · Crear la PWA con botón de hablar y selección de proyecto, servida tras Tailscale y con un token por dispositivo que caduca y se puede revocar. (RF2, RS3)
 - [ ] **F2.3** · agentes · Conectar la transcripción de la voz. (RF2)
 - [ ] **F2.4** · agentes · Conectar ElevenLabs para la voz de salida. (RF3)
 - [ ] **F2.5** · agentes · Añadir la voz local de respaldo y el botón para elegir entre ElevenLabs y voz local. (RF3)
