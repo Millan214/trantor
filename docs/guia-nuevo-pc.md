@@ -17,6 +17,7 @@ Lo que hace falta para trabajar en Trantor y en la bóveda desde un ordenador nu
    - `%USERPROFILE%\.claude\settings.json`, con tus ajustes globales de Claude Code: modelo, plugins y mercados.
    - `C:\proyectos\trantor-respaldo-claude\`, el flujo antiguo de agentes, por si lo quieres conservar.
    - `C:\Copias\trantor\`, las copias diarias (F1.10). Son opcionales, porque la tarea del PC nuevo empieza de cero.
+   - `%USERPROFILE%\.trantor\clave-web.pem`, la clave privada del servicio web (F1.13). Su pública está en Railway como `CLAVE_PUBLICA_WEB`. Todavía no la usa nada desplegado. Llévala en un USB, nunca por la nube ni por chat. Si la pierdes, genera otra en el PC nuevo (sección 7) y cambia `CLAVE_PUBLICA_WEB`.
 3. **Quita la tarea de copias** si el PC viejo no va a seguir encendido. Así no dejará avisos de error:
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File C:\proyectos\trantor\despliegue\copias\instalar-tarea.ps1 -Desinstalar
@@ -118,6 +119,48 @@ Pasado un minuto, en `C:\Copias\trantor\bundles` tienen que estar `boveda-<fecha
    railway status
    ```
 3. En la bóveda, `git pull` y `git push` funcionan sin pedir contraseña.
+
+## 7. Dónde lo dejamos (2026-12-06)
+
+Versión en producción: **v0.5.0** (despliegue desde `master`). Fase 1: todos los pasos hechos menos **F1.13**, que está hecho y desplegado salvo una prueba.
+
+### Terminar F1.13
+
+1. **Trae la rama del paso.** Tiene dos commits sin fusionar: quitan las reglas `Write(...)` de `managed-settings.json` y hacen que la prueba falle si Claude Code avisa de una regla.
+   ```powershell
+   git -C C:\proyectos\trantor switch feature/fase-1-13
+   ```
+2. **La clave privada.** Copia `clave-web.pem` del USB a `%USERPROFILE%\.trantor\`. Si no la tienes, genera un par nuevo. El comando imprime solo la clave pública. Ponla en Railway como `CLAVE_PUBLICA_WEB` y redespliega:
+   ```powershell
+   cd C:\proyectos\trantor\servidor\agente; npm ci; npm run build; node dist/src/herramientas/generar-claves.js
+   ```
+   Si la ruta de `dist` no existe, mira `"scripts"` en `servidor/agente/package.json`.
+3. **La prueba con credencial.** Con el PC viejo daba `401 Invalid bearer token`: el token no se pegó entero o no valía. Con Docker Desktop abierto:
+   ```powershell
+   claude setup-token
+   ```
+   ```powershell
+   $env:CLAUDE_CODE_OAUTH_TOKEN = Read-Host "Token de claude setup-token"
+   ```
+   ```powershell
+   $env:PRUEBA_CON_CREDENCIAL = "1"; & "C:\Program Files\Git\bin\sh.exe" despliegue/agente/tests/prueba-enlace-proc.sh
+   ```
+   ```powershell
+   Remove-Item Env:CLAUDE_CODE_OAUTH_TOKEN, Env:PRUEBA_CON_CREDENCIAL
+   ```
+   Tiene que terminar con `ok    un enlace de la bóveda hacia /proc no deja leer el entorno de otro proceso`. Un token nuevo no invalida el de Railway.
+
+   Si el `401` sigue, prueba con una clave de API en lugar del token: `$env:ANTHROPIC_API_KEY = Read-Host "Clave"`. Pon solo una de las dos.
+4. **Cuando dé ok, dile a Claude Code:** «la prueba del enlace ha dado ok; fusiona feature/fase-1-13 y saca v0.5.1». Así Railway pierde las reglas `Write`. Después lanza `/cerrar-paso F1.13`, que cierra la fase 1.
+
+### Preguntas sin contestar
+
+- ¿Se borra `TS_AUTHKEY` del servicio `trantor` en Railway? Parece un resto de la prueba de Tailscale.
+- ¿Se corrige el `CHANGELOG.md`? Faltan F1.10, F1.11 y esta guía, y una línea de 0.5.0 pone F1.12 donde debería decir F1.13.
+
+### Lo siguiente
+
+Decisiones pendientes en `.claude/decisions.md`: quién escribe la memoria en Railway y cuándo se guarda, cómo escribe el agente en la bóveda, la voz, dónde vive la pieza de RS2, la app de escritorio y el reloj. La fase 2 empieza con `/siguiente-paso` cuando F1.13 esté cerrado.
 
 ## Lo que no hace falta en el PC
 
