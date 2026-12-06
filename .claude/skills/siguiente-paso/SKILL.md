@@ -2,7 +2,6 @@
 name: siguiente-paso
 description: Mira el progreso de Trantor, elige el siguiente paso de la fase actual y lo arranca con el flujo adecuado (plan con planner, investigación o instrucciones para la persona).
 argument-hint: [opcional: un paso concreto, como F1.3]
-disable-model-invocation: true
 ---
 
 1. Lee `.claude/proyecto/progreso.md`, `.claude/proyecto/requisitos.md` y, si existe, `.claude/decisions.md`.
