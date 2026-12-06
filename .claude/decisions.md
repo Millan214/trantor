@@ -28,5 +28,6 @@ Cada decisión con su fecha y su porqué. Las de diseño importantes pasan antes
 - **Voz.** ¿Dónde corre la transcripción (propuesta: Whisper local)? ¿Qué motor local respalda a ElevenLabs (propuesta: Piper)?
 - **Dónde vive la pieza de fusión y redespliegue (RS2).** Propuesta: un repositorio aparte que Giskard no pueda modificar.
 - **Cómo escribe el agente en la bóveda (F2.6).** ¿La pieza de RS2 fusiona las notas del repositorio aparte sin preguntar, o el agente escribe directamente en `boveda` con las copias de RS7 como protección?
+- **Separar el servidor interno de `claude` antes de F2.6 (RS6, RS9).** Hoy el servidor corre como `agente`, y `claude` también correrá como `agente`. Así, `claude` podrá leer `SECRETO_AGENTE` en `/proc/<pid>/environ` del servidor. ¿Merece la pena correr el servidor con otro uid, o pasarle el secreto en un archivo 0400 que `agente` no pueda leer? Lo señaló `/revisar-seguridad` en F1.8.
 - **App de escritorio.** Diseño más allá de que Tauri cargue la PWA.
 - **Reloj.** Modelo concreto y alcance de la app Kotlin.
