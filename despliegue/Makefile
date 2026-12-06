@@ -1,6 +1,9 @@
 SHELLCHECK := koalaman/shellcheck:v0.10.0@sha256:2097951f02e735b613f4a34de20c40f937a6c8f18ecb170612c88c34517221fb
 HADOLINT := hadolint/hadolint:v2.12.0@sha256:30a8fd2e785ab6176eed53f74769e04f125afb2f74a6c52aef7d463583b6d45e
 
+# En Git Bash, MSYS convierte "-w /mnt" en "C:/Program Files/Git/mnt" y docker falla.
+export MSYS_NO_PATHCONV := 1
+
 .PHONY: test lint
 
 test:
