@@ -51,10 +51,15 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 - La PWA es una sola base de código para móvil y escritorio. En el móvil se abre sin comandos nativos: la interfaz tiene que funcionar sin ellos.
 - La ventana de Tauri carga la página desde el servidor: no abre sin conexión salvo que se guarde algo en caché.
 
+## Stack
+
+- Servidor en TypeScript: Node ligero (Fastify o Hono) con WebSockets para el tiempo real.
+- PWA en React como SPA estática, con Vite y `vite-plugin-pwa`. Sin Next.js.
+- El servidor interno del agente, también en Node. Ver la decisión del 2026-12-06.
+
 ## Propuestas sin confirmar
 
-- Servidor en Python con FastAPI y WebSockets para el tiempo real.
-- PWA con Next.js o React.
+- Acceso por Tailscale, sin nada público, con un token por dispositivo (RS3).
 - Transcripción local con Whisper; voz local de respaldo con Piper, además de ElevenLabs.
 
 No las des por hechas: están en las decisiones pendientes de `.claude/decisions.md`.
