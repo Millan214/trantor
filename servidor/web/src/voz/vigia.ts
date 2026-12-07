@@ -38,6 +38,7 @@ export class VigiaDeCreditos {
 
   private quedan: number | null = null;
   private agotadoHastaConsultar = false;
+  private marcas = 0;
   private reloj: NodeJS.Timeout | undefined;
   private readonly pedir: typeof fetch;
 
@@ -57,12 +58,15 @@ export class VigiaDeCreditos {
 
   marcarAgotado(): void {
     this.agotadoHastaConsultar = true;
+    this.marcas += 1;
   }
 
   async consultar(): Promise<void> {
+    const marcasAlEmpezar = this.marcas;
     const quedan = await this.leer().catch(() => null);
+    if (quedan === null) return;
     this.quedan = quedan;
-    this.agotadoHastaConsultar = false;
+    if (this.marcas === marcasAlEmpezar) this.agotadoHastaConsultar = false;
   }
 
   arrancar(): void {

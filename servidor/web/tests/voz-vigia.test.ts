@@ -70,12 +70,39 @@ for (const [descripcion, responder] of [
   test(`${descripcion} deja el estado desconocido, que no bloquea`, async () => {
     const { fetch } = fetchFalso(responder);
     const vigia = new VigiaDeCreditos({ clave: CLAVE, fetch });
-    vigia.marcarAgotado();
     await vigia.consultar();
     assert.equal(vigia.estado(), "desconocido");
     assert.equal(vigia.restantes(), null);
   });
 }
+
+test("una consulta fallida no borra lo último que se supo ni la marca de un 402", async () => {
+  let fallar = false;
+  const { fetch } = fetchFalso(() => (fallar ? suscripcion(0, 1000, 500) : suscripcion(0, 1000)));
+  const vigia = new VigiaDeCreditos({ clave: CLAVE, fetch });
+  await vigia.consultar();
+  fallar = true;
+  await vigia.consultar();
+  assert.equal(vigia.estado(), "disponible");
+  assert.equal(vigia.restantes(), 1000);
+  vigia.marcarAgotado();
+  await vigia.consultar();
+  assert.equal(vigia.estado(), "agotado");
+  assert.equal(vigia.restantes(), 1000);
+});
+
+test("un 402 que llega mientras hay una consulta en marcha no se borra al acabar esa consulta", async () => {
+  let responder: (respuesta: Response) => void = () => undefined;
+  const { fetch } = fetchFalso(() => new Promise<Response>((resolver) => (responder = resolver)));
+  const vigia = new VigiaDeCreditos({ clave: CLAVE, fetch });
+  const consulta = vigia.consultar();
+  await new Promise((resolver) => setTimeout(resolver, 5));
+  vigia.marcarAgotado();
+  responder(suscripcion(0, 1000));
+  await consulta;
+  assert.equal(vigia.estado(), "agotado");
+  assert.equal(vigia.restantes(), 1000);
+});
 
 test("si la consulta tarda más del plazo, desconocido", async () => {
   const { fetch } = fetchFalso(() => new Promise(() => undefined));
