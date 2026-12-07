@@ -230,6 +230,11 @@ if contiene "$entorno_tailscaled" "NODE_ENV=production" && ! printf '%s\n' "$ent
 else
   suspender "entorno de tailscaled ($pid_tailscaled): $(printf '%s\n' "$entorno_tailscaled" | cut -d= -f1 | tr '\n' ' ')"
 fi
+if printf '%s\n' "$entorno_tailscaled" | grep -qx 'TS_DEBUG_MTU=1200'; then
+  aprobar "tailscaled usa un MTU de 1200, para clientes cuyo camino no pasa paquetes de 1280"
+else
+  suspender "tailscaled sin TS_DEBUG_MTU=1200"
+fi
 
 usuario_pid1="$(docker exec "$CONTENEDOR" stat -c %U /proc/1 2>&1)"
 de_root="$(docker exec --user web "$CONTENEDOR" sh -c 'for p in /proc/[0-9]*; do if awk "/^Uid:/ { exit !(\$2 == 0 || \$3 == 0) }" "$p/status" 2>/dev/null; then tr "\0" " " < "$p/cmdline"; echo; fi; done')"

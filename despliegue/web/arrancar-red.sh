@@ -73,7 +73,7 @@ esperar_estado() {
   done
 }
 
-env -u CLAVE_PRIVADA_WEB -u USUARIO_TAILSCALE -u URL_AGENTE -u EMPAREJAMIENTO_LIBRE_HASTA \
+env -u CLAVE_PRIVADA_WEB -u USUARIO_TAILSCALE -u URL_AGENTE -u EMPAREJAMIENTO_LIBRE_HASTA TS_DEBUG_MTU=1200 \
   tailscaled --tun=userspace-networking --statedir="$estado" --state="$estado/tailscaled.state" --socket="$control" --no-logs-no-support &
 red=$!
 
