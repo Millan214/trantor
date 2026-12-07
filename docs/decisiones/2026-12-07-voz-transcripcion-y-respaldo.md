@@ -50,6 +50,19 @@ Hoy la PWA graba con MediaRecorder (webm/opus o mp4) y manda el audio al servido
 
 Se deja para más adelante: el tiempo real (cuando haya conversación sin botón), Piper (si la voz del sistema no convence) y Whisper en Railway o en el PC (RF1, cuando llegue el modo local).
 
+## Decisión y medida
+
+La persona eligió la recomendación el 2026-12-07: transcripción en el servidor y proveedor según la medida.
+
+Medida ese mismo día con la clave de la cuenta (plan Starter):
+
+| Prueba | Entrada | Créditos | Ritmo | Tiempo |
+| --- | --- | --- | --- | --- |
+| Flash v2.5 (`eleven_flash_v2_5`) | 831 caracteres en español | 166 (cabecera `character-cost` y `/v1/user/subscription`) | 0,2 por carácter | — |
+| Scribe v2 por lotes (`scribe_v2`) | MP3 de 52,8 s | 15 (`/v1/usage/character-stats`, producto STT) | ~17 por minuto | 1,6 s |
+
+Vale la lectura de `/pricing/api`. El proveedor es **Scribe por lotes**. El gasto de Scribe tarda unos minutos en aparecer en `character_count`, así que el servidor debe contar segundos de audio por su cuenta y no fiarse del saldo al instante.
+
 ## Preguntas para la persona
 
 1. ¿Aceptas que el **audio** de tu voz vaya a un tercero (ElevenLabs o Groq), por separado de lo que ya aceptaste para la voz de salida?
