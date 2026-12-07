@@ -1,0 +1,138 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { BotonHablar } from "../src/componentes/BotonHablar";
+import { ErrorDeMicrofono } from "../src/voz/grabadora";
+import { TURNO, vozFalsa } from "./apoyo/voz";
+
+function montar(voz = vozFalsa(), proyecto: string | null = null) {
+  const propiedades = { alSalir: vi.fn(), comprobarSesion: vi.fn(async () => undefined), alProyectoDesconocido: vi.fn() };
+  const vista = render(<BotonHablar proyecto={proyecto} dependencias={voz.dependencias} {...propiedades} />);
+  return { voz, ...propiedades, vista };
+}
+
+function boton(): HTMLButtonElement {
+  return screen.getByRole("button") as HTMLButtonElement;
+}
+
+async function empezar(voz = vozFalsa(), proyecto: string | null = null) {
+  const montado = montar(voz, proyecto);
+  fireEvent.click(boton());
+  await waitFor(() => expect(boton().getAttribute("aria-pressed")).toBe("true"));
+  return montado;
+}
+
+describe("BotonHablar", () => {
+  it("empieza en reposo, sin pulsar y con el estado anunciado", () => {
+    montar();
+    expect(boton().textContent).toBe("Hablar");
+    expect(boton().getAttribute("aria-pressed")).toBe("false");
+    const estado = screen.getByRole("status");
+    expect(estado.getAttribute("aria-live")).toBe("polite");
+    expect(estado.textContent).toBe("Pulsa para hablar.");
+  });
+
+  it("al pulsar abre el micrófono, conecta y manda el inicio con el proyecto", async () => {
+    const { voz } = await empezar(vozFalsa(), "Casa");
+    expect(voz.conexion.abrir).toHaveBeenCalled();
+    expect(voz.enviados()[0]).toEqual({ tipo: "inicio", id: TURNO, proyecto: "Casa", formato: "audio/webm;codecs=opus" });
+    expect(voz.microfono.grabar).toHaveBeenCalled();
+    expect(boton().textContent).toBe("Terminar");
+    expect(screen.getByRole("status").textContent).toBe("Te escucho. Pulsa otra vez para terminar.");
+    act(() => voz.grabacion()?.alTrozo(new Blob(["a"])));
+    expect(voz.conexion.enviarAudio).toHaveBeenCalledTimes(1);
+  });
+
+  it("manda Inbox como proyecto null", async () => {
+    const { voz } = await empezar();
+    expect(voz.enviados()[0]).toMatchObject({ proyecto: null });
+  });
+
+  it("al pulsar otra vez para, manda el fin y enseña la respuesta como texto", async () => {
+    const { voz } = await empezar();
+    fireEvent.click(boton());
+    expect(voz.microfono.parar).toHaveBeenCalled();
+    expect(voz.conexion.enviarAudio).toHaveBeenCalledTimes(1);
+    expect(voz.enviados()[1]).toEqual({ tipo: "fin", id: TURNO });
+    expect(screen.getByRole("status").textContent).toBe("Enviando el audio…");
+    expect(boton().disabled).toBe(true);
+    act(() => voz.servidor().alMensaje({ tipo: "estado", id: TURNO, estado: "pensando" }));
+    expect(screen.getByRole("status").textContent).toBe("Giskard está pensando…");
+    act(() => voz.servidor().alMensaje({ tipo: "respuesta", id: TURNO, texto: "<b>Hola</b>" }));
+    const respuesta = screen.getByRole("region", { name: "Última respuesta" });
+    expect(respuesta.textContent).toContain("<b>Hola</b>");
+    expect(respuesta.querySelector("b")).toBeNull();
+    expect(boton().textContent).toBe("Hablar");
+    expect(boton().disabled).toBe(false);
+  });
+
+  it("manda el fin cuando la grabación llega al límite", async () => {
+    const { voz } = await empezar();
+    act(() => voz.grabacion()?.alTerminar("limite"));
+    expect(voz.enviados()[1]).toEqual({ tipo: "fin", id: TURNO });
+    expect(screen.getByRole("status").textContent).toBe("Enviando el audio…");
+  });
+
+  it("explica que no hay permiso para el micrófono y no manda nada", async () => {
+    const voz = vozFalsa();
+    voz.dependencias.abrirMicrofono = vi.fn(async () => {
+      throw new ErrorDeMicrofono("permiso");
+    });
+    montar(voz);
+    fireEvent.click(boton());
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("No tengo permiso para usar el micrófono. Revísalo en los ajustes del navegador."));
+    expect(voz.conexion.enviar).not.toHaveBeenCalled();
+    expect(boton().textContent).toBe("Hablar");
+  });
+
+  it("si no puede conectar, suelta el micrófono y comprueba la sesión", async () => {
+    const voz = vozFalsa();
+    voz.conexion.abrir.mockRejectedValue(new Error("sin red"));
+    const { comprobarSesion } = montar(voz);
+    fireEvent.click(boton());
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("No hay conexión con el servidor."));
+    expect(voz.microfono.parar).toHaveBeenCalled();
+    expect(comprobarSesion).toHaveBeenCalled();
+  });
+
+  it("ante un error del turno para de grabar, cancela y lo enseña", async () => {
+    const { voz } = await empezar();
+    act(() => voz.servidor().alMensaje({ tipo: "error", id: TURNO, codigo: "silencio", mensaje: "No ha llegado audio en un rato y he cerrado el turno." }));
+    expect(voz.microfono.parar).toHaveBeenCalled();
+    expect(voz.enviados()).toContainEqual({ tipo: "cancelar", id: TURNO });
+    expect(voz.enviados()).not.toContainEqual({ tipo: "fin", id: TURNO });
+    expect(voz.conexion.enviarAudio).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toBe("No ha llegado audio en un rato y he cerrado el turno.");
+    expect(boton().getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("avisa si el proyecto ya no existe", async () => {
+    const { voz, alProyectoDesconocido } = await empezar(vozFalsa(), "Viejo");
+    act(() => voz.servidor().alMensaje({ tipo: "error", id: TURNO, codigo: "proyecto-desconocido", mensaje: "Ese proyecto ya no existe. Elige otro." }));
+    expect(alProyectoDesconocido).toHaveBeenCalled();
+  });
+
+  it("vuelve a emparejar si el servidor cierra con 4001 o 4002", async () => {
+    const revocado = await empezar();
+    act(() => revocado.voz.servidor().alCerrar("revocado"));
+    expect(revocado.alSalir).toHaveBeenCalledWith("revocado");
+    expect(revocado.voz.microfono.parar).toHaveBeenCalled();
+    revocado.vista.unmount();
+    const caducado = await empezar();
+    act(() => caducado.voz.servidor().alCerrar("caducado"));
+    expect(caducado.alSalir).toHaveBeenCalledWith("caducado");
+  });
+
+  it("si se pierde la conexión a mitad de turno lo dice", async () => {
+    const { voz } = await empezar();
+    act(() => voz.servidor().alCerrar("perdida"));
+    expect(screen.getByRole("status").textContent).toBe("Se ha perdido la conexión con el servidor.");
+    expect(voz.microfono.parar).toHaveBeenCalled();
+  });
+
+  it("al desmontarse suelta el micrófono y cierra el socket", async () => {
+    const { voz, vista } = await empezar();
+    vista.unmount();
+    expect(voz.microfono.parar).toHaveBeenCalled();
+    expect(voz.conexion.cerrar).toHaveBeenCalled();
+  });
+});

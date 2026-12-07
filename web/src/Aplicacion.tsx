@@ -3,7 +3,7 @@ import { ErrorDeApi, api, mensajeDeError } from "./api";
 import type { Dispositivo } from "./api";
 import { Dispositivos } from "./pantallas/Dispositivos";
 import { Emparejar } from "./pantallas/Emparejar";
-import { Inicio } from "./pantallas/Inicio";
+import { Principal } from "./pantallas/Principal";
 import { Registro } from "./pantallas/Registro";
 
 type Seccion = "inicio" | "dispositivos" | "registro";
@@ -90,7 +90,7 @@ export function Aplicacion() {
           </button>
         ))}
       </nav>
-      {seccion === "inicio" && <Inicio />}
+      {seccion === "inicio" && <Principal salir={salir} comprobarSesion={comprobarSesion} />}
       {seccion === "dispositivos" && <Dispositivos alPerderSesion={alPerderSesion} alRevocarPropio={alRevocarPropio} />}
       {seccion === "registro" && <Registro alPerderSesion={alPerderSesion} />}
     </div>
