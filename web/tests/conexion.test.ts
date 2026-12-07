@@ -1,0 +1,170 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ErrorDeConexion, TIEMPO_DE_APERTURA_MS, analizarMensajeServidor, crearConexion, urlDelSocket } from "../src/voz/conexion";
+
+const TURNO = "11111111-1111-4111-8111-111111111111";
+
+class SocketFalso {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSING = 2;
+  static CLOSED = 3;
+  static ultimo: SocketFalso | null = null;
+  readyState = 0;
+  enviados: unknown[] = [];
+  cerradoCon: number | undefined;
+  onopen: (() => void) | null = null;
+  onclose: ((evento: { code: number }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  onmessage: ((evento: { data: unknown }) => void) | null = null;
+  constructor(readonly url: string) {
+    SocketFalso.ultimo = this;
+  }
+  send(datos: unknown): void {
+    this.enviados.push(datos);
+  }
+  close(codigo?: number): void {
+    this.cerradoCon = codigo;
+    this.readyState = 3;
+  }
+  abrirse(): void {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  cerrarse(codigo: number): void {
+    this.readyState = 3;
+    this.onclose?.({ code: codigo });
+  }
+  recibir(datos: unknown): void {
+    this.onmessage?.({ data: typeof datos === "string" ? datos : JSON.stringify(datos) });
+  }
+}
+
+function conectar() {
+  const oyentes = { alMensaje: vi.fn(), alCerrar: vi.fn() };
+  const conexion = crearConexion(oyentes, { url: "wss://giskard.ejemplo.ts.net/ws", Socket: SocketFalso as unknown as typeof WebSocket });
+  return { conexion, oyentes };
+}
+
+async function abierta() {
+  const datos = conectar();
+  const promesa = datos.conexion.abrir();
+  SocketFalso.ultimo?.abrirse();
+  await promesa;
+  return { ...datos, socket: SocketFalso.ultimo as SocketFalso };
+}
+
+beforeEach(() => {
+  SocketFalso.ultimo = null;
+});
+
+describe("urlDelSocket", () => {
+  it("usa wss con https y ws con http, siempre en /ws y sin token", () => {
+    expect(urlDelSocket({ protocol: "https:", host: "giskard.ejemplo.ts.net" })).toBe("wss://giskard.ejemplo.ts.net/ws");
+    expect(urlDelSocket({ protocol: "http:", host: "localhost:5173" })).toBe("ws://localhost:5173/ws");
+  });
+});
+
+describe("analizarMensajeServidor", () => {
+  it("acepta estados, respuestas y errores de la lista cerrada", () => {
+    expect(analizarMensajeServidor(JSON.stringify({ tipo: "estado", id: TURNO, estado: "pensando" }))).toEqual({ tipo: "estado", id: TURNO, estado: "pensando" });
+    expect(analizarMensajeServidor(JSON.stringify({ tipo: "respuesta", id: TURNO, texto: "Hola" }))).toEqual({ tipo: "respuesta", id: TURNO, texto: "Hola" });
+  });
+
+  it("usa el mensaje de error de la tabla propia, no el que llega", () => {
+    expect(analizarMensajeServidor(JSON.stringify({ tipo: "error", id: null, codigo: "silencio", mensaje: "<script>" }))).toEqual({
+      tipo: "error",
+      id: null,
+      codigo: "silencio",
+      mensaje: "No ha llegado audio en un rato y he cerrado el turno.",
+    });
+  });
+
+  it("descarta lo que no cumple el protocolo", () => {
+    for (const malo of [
+      "no es json",
+      JSON.stringify([]),
+      JSON.stringify({ tipo: "estado", id: TURNO, estado: "durmiendo" }),
+      JSON.stringify({ tipo: "error", id: TURNO, codigo: "inventado", mensaje: "x" }),
+      JSON.stringify({ tipo: "respuesta", id: "no-uuid", texto: "x" }),
+      JSON.stringify({ tipo: "respuesta", id: TURNO, texto: 3 }),
+      JSON.stringify({ tipo: "otro", id: TURNO }),
+    ]) {
+      expect(analizarMensajeServidor(malo)).toBeNull();
+    }
+    expect(analizarMensajeServidor(new ArrayBuffer(2))).toBeNull();
+  });
+});
+
+describe("crearConexion", () => {
+  it("abre el socket en la URL dada y reutiliza la conexión abierta", async () => {
+    const { conexion, socket } = await abierta();
+    expect(socket.url).toBe("wss://giskard.ejemplo.ts.net/ws");
+    await conexion.abrir();
+    expect(SocketFalso.ultimo).toBe(socket);
+  });
+
+  it("falla al abrir si el socket se cierra antes", async () => {
+    const { conexion } = conectar();
+    const promesa = conexion.abrir();
+    SocketFalso.ultimo?.cerrarse(1006);
+    await expect(promesa).rejects.toBeInstanceOf(ErrorDeConexion);
+  });
+
+  it("envía mensajes como JSON y el audio como binario en tramas de 64 KiB como mucho", async () => {
+    const { conexion, socket } = await abierta();
+    expect(conexion.enviar({ tipo: "inicio", id: TURNO, proyecto: null, formato: "audio/mp4" })).toBe(true);
+    expect(JSON.parse(socket.enviados[0] as string)).toEqual({ tipo: "inicio", id: TURNO, proyecto: null, formato: "audio/mp4" });
+    conexion.enviarAudio(new Blob([new Uint8Array(64 * 1024 + 10)]));
+    const tramas = socket.enviados.slice(1) as Blob[];
+    expect(tramas.map((trama) => trama.size)).toEqual([64 * 1024, 10]);
+  });
+
+  it("no envía nada si no está abierta", () => {
+    const { conexion } = conectar();
+    expect(conexion.enviar({ tipo: "fin", id: TURNO })).toBe(false);
+  });
+
+  it("entrega los mensajes válidos e ignora los demás", async () => {
+    const { oyentes, socket } = await abierta();
+    socket.recibir({ tipo: "estado", id: TURNO, estado: "recibiendo" });
+    socket.recibir("basura");
+    expect(oyentes.alMensaje).toHaveBeenCalledTimes(1);
+  });
+
+  it("traduce los cierres 4001 y 4002 y los demás a conexión perdida", async () => {
+    const primero = await abierta();
+    primero.socket.cerrarse(4001);
+    expect(primero.oyentes.alCerrar).toHaveBeenCalledWith("revocado");
+    const segundo = await abierta();
+    segundo.socket.cerrarse(4002);
+    expect(segundo.oyentes.alCerrar).toHaveBeenCalledWith("caducado");
+    const tercero = await abierta();
+    tercero.socket.cerrarse(1006);
+    expect(tercero.oyentes.alCerrar).toHaveBeenCalledWith("perdida");
+  });
+
+  it("no avisa al cerrarla a propósito", async () => {
+    const { conexion, oyentes, socket } = await abierta();
+    conexion.cerrar();
+    socket.cerrarse(1000);
+    expect(socket.cerradoCon).toBe(1000);
+    expect(oyentes.alCerrar).not.toHaveBeenCalled();
+  });
+});
+
+describe("tiempo máximo de apertura", () => {
+  it("abandona la apertura a los 10 s", async () => {
+    vi.useFakeTimers();
+    try {
+      const { conexion } = conectar();
+      const promesa = conexion.abrir();
+      const resultado = promesa.catch((error: unknown) => error);
+      vi.advanceTimersByTime(TIEMPO_DE_APERTURA_MS);
+      expect(TIEMPO_DE_APERTURA_MS).toBe(10_000);
+      expect(await resultado).toBeInstanceOf(ErrorDeConexion);
+      expect(SocketFalso.ultimo?.cerradoCon).toBe(1000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

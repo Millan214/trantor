@@ -159,6 +159,25 @@ Remove-Item Env:CLAUDE_CODE_OAUTH_TOKEN, Env:PRUEBA_CON_CREDENCIAL
 ```
 Tiene que terminar con `ok    un enlace de la bóveda hacia /proc no deja leer el entorno de otro proceso`. Pega el token entero: si sale `401 Invalid bearer token`, es que se cortó. Un token nuevo no invalida el de Railway.
 
+### La imagen del servicio web
+
+Desde F2.2. `make test` ya la construye y la prueba. Para hacerlo solo con ella, con Docker Desktop abierto y desde la carpeta de Trantor, en Git Bash:
+```sh
+sh despliegue/web/tests/prueba-contenedor.sh
+```
+Tarda unos minutos la primera vez. Tiene que terminar con `todas las pruebas pasan`. La prueba no usa Tailscale de verdad: arranca la imagen con un `tailscale` simulado (`despliegue/web/tests/tailscale-falso.sh`), así que no hace falta ninguna clave.
+
+Para construir solo la imagen, desde la raíz porque el `.dockerignore` de la raíz es la lista blanca:
+```powershell
+docker build -t trantor-web:local -f despliegue/web/Dockerfile .
+```
+Para arrancarla de verdad hacen falta una `TS_AUTHKEY` de un solo uso y las variables de `despliegue/.env.example`. Eso se hace en Railway, no en el PC.
+
+Para ver la RAM en reposo, con la imagen simulada que deja la prueba (`trantor-web:prueba-falso`), arráncala con las variables de la prueba y mira:
+```powershell
+docker stats --no-stream
+```
+
 ### Preguntas sin contestar
 
 - ¿Se borra `TS_AUTHKEY` del servicio `trantor` en Railway? Parece un resto de la prueba de Tailscale.

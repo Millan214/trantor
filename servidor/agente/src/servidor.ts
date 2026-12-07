@@ -12,21 +12,23 @@ import {
   verificarFirma,
 } from "./firma.js";
 import { CacheDeNonces } from "./nonces.js";
+import { listarProyectos } from "./proyectos.js";
 
 export interface OpcionesDelServidor {
   clavePublica: KeyObject;
+  raizBoveda: string;
   ahora?: () => number;
   limiteCuerpo?: number;
   topeNonces?: number;
 }
 
-const RUTA_SALUD = "/salud";
 const VENTANA_MS = 30_000;
 const LIMITE_CUERPO = 64 * 1024;
 const TOPE_NONCES = 10_000;
 
 interface Estado {
   clavePublica: KeyObject;
+  raizBoveda: string;
   arranque: number;
   ahora: () => number;
   limiteCuerpo: number;
@@ -36,6 +38,41 @@ interface Estado {
 function responder(respuesta: ServerResponse, codigo: number, cabeceras: Record<string, string> = {}): void {
   respuesta.writeHead(codigo, { ...cabeceras, "content-length": "0", connection: "close" });
   respuesta.end();
+}
+
+interface Salida {
+  codigo: number;
+  json?: unknown;
+}
+
+interface Ruta {
+  metodo: string;
+  atender: (estado: Estado) => Promise<Salida>;
+}
+
+const RUTAS: ReadonlyMap<string, Ruta> = new Map([
+  ["/salud", { metodo: "GET", atender: async () => ({ codigo: 204 }) }],
+  [
+    "/proyectos",
+    {
+      metodo: "GET",
+      atender: async (estado: Estado) => {
+        const lista = await listarProyectos(estado.raizBoveda);
+        return lista === null ? { codigo: 503 } : { codigo: 200, json: lista };
+      },
+    },
+  ],
+]);
+
+function responderJson(respuesta: ServerResponse, codigo: number, datos: unknown): void {
+  const cuerpo = Buffer.from(JSON.stringify(datos), "utf8");
+  respuesta.writeHead(codigo, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "content-length": String(cuerpo.length),
+    connection: "close",
+  });
+  respuesta.end(cuerpo);
 }
 
 function noAutorizada(respuesta: ServerResponse): void {
@@ -108,25 +145,29 @@ async function atender(peticion: IncomingMessage, respuesta: ServerResponse, est
     responder(respuesta, 503, { "retry-after": "30" });
     return;
   }
-  if (peticion.url !== RUTA_SALUD) {
+  const ruta = RUTAS.get(peticion.url ?? "");
+  if (ruta === undefined) {
     responder(respuesta, 404);
     return;
   }
-  if (peticion.method !== "GET") {
-    responder(respuesta, 405, { allow: "GET" });
+  if (peticion.method !== ruta.metodo) {
+    responder(respuesta, 405, { allow: ruta.metodo });
     return;
   }
   if (cuerpo.length > 0) {
     responder(respuesta, 413);
     return;
   }
-  responder(respuesta, 204);
+  const salida = await ruta.atender(estado);
+  if (salida.json === undefined) responder(respuesta, salida.codigo);
+  else responderJson(respuesta, salida.codigo, salida.json);
 }
 
 export function crearServidor(opciones: OpcionesDelServidor): Server {
   const ahora = opciones.ahora ?? Date.now;
   const estado: Estado = {
     clavePublica: opciones.clavePublica,
+    raizBoveda: opciones.raizBoveda,
     arranque: ahora(),
     ahora,
     limiteCuerpo: opciones.limiteCuerpo ?? LIMITE_CUERPO,

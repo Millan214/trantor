@@ -72,6 +72,12 @@ Cada decisión con su fecha y su porqué. Las de diseño importantes pasan antes
 
 - **2026-12-06. Fastify, npm sin workspaces, `node:test` y Vitest (F2.1).** Confirmado por la persona. Fastify en lugar de Hono porque tiene WebSockets en Node sin adaptadores, validación de esquemas de serie y plugins oficiales de límite de intentos y cabeceras de seguridad (RS3). Cada pieza con su `package.json`, como `servidor/agente`. Para la PWA, `voice-glow` de libraries.dev (MIT, sin dependencias de runtime) es candidato para el brillo del botón de hablar, y `thinking-orbs` para el estado «pensando». Condiciones: versión fijada y código del paquete revisado antes de instalarlo (RS10); se le pasa el `MediaStream` de la grabación en lugar de usar su `useMicrophone`, para no abrir el micrófono dos veces; nada de los modelos de libraries.dev, que no son MIT. Libraries.dev no trae chat, transcripción ni voz: eso es nuestro.
 
+- **2026-12-07. `tailscale serve` hacia `http://127.0.0.1:8080`, no a un socket Unix, y todo sin root (F2.2, RS3).** Decisión de la persona. En Railway, `tailscaled` 1.104.7 corre como `web` en userspace y rechaza `tailscale serve --bg --https=443 unix:/run/web/web.sock` con «401 Unauthorized: must be root…»: en el código de Tailscale solo root puede mandar el tráfico de `serve` a una ruta o a un socket Unix; un proxy TCP sí se permite. Así que `serve` va a `http://127.0.0.1:8080`, node escucha solo en `127.0.0.1:8080` y nada en `0.0.0.0` ni en `::`, y `SOCKET_WEB` desaparece. Completa la decisión de Tailscale del 2026-12-06.
+
+  Riesgo aceptado: en modo userspace, `tailscaled` puede reenviar una conexión de la tailnet a `100.x:8080` directamente a `127.0.0.1:8080`, sin pasar por `serve` ni por sus cabeceras de identidad; quien lo haga podría poner una `Tailscale-User-Login` falsa.
+
+  Condición: la ACL de la tailnet solo permite `tcp:443` hacia `tag:giskard-web`, y se prueba desde el móvil que `http://<IP de Tailscale>:8080` no responde. Sin esa prueba, F2.2 no se cierra. Alternativas descartadas por ahora: correr `tailscaled` como root (va contra «sin root») o hacer de la persona un operador con `sudo` (no hay `sudo` en la imagen).
+
 ## Pendientes
 
 - **Voz.** ¿Dónde corre la transcripción (propuesta: Whisper local)? ¿Qué motor local respalda a ElevenLabs (propuesta: Piper)?

@@ -1,7 +1,10 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { crearServidor } from "../src/servidor.js";
@@ -14,6 +17,8 @@ const arranque = Date.now();
 let ahora = arranque;
 let servidor: Server;
 let puerto: number;
+let carpeta: string;
+let raizBoveda: string;
 
 interface Respuesta {
   codigo: number;
@@ -45,7 +50,10 @@ function pedirFirmada(metodo: string, ruta: string, cuerpo?: string): Promise<Re
 }
 
 before(async () => {
-  servidor = crearServidor({ clavePublica: publica, ahora: () => ahora, topeNonces: TOPE_NONCES, limiteCuerpo: LIMITE_CUERPO });
+  carpeta = await mkdtemp(join(tmpdir(), "trantor-servidor-"));
+  raizBoveda = join(carpeta, "boveda");
+  for (const proyecto of ["Trantor", "agua", "Ñandú"]) await mkdir(join(raizBoveda, "01 Projects", proyecto), { recursive: true });
+  servidor = crearServidor({ clavePublica: publica, raizBoveda, ahora: () => ahora, topeNonces: TOPE_NONCES, limiteCuerpo: LIMITE_CUERPO });
   await new Promise<void>((resolver) => servidor.listen(0, "127.0.0.1", resolver));
   puerto = (servidor.address() as AddressInfo).port;
 });
@@ -57,6 +65,7 @@ beforeEach(() => {
 after(async () => {
   servidor.closeAllConnections();
   await new Promise<void>((resolver) => servidor.close(() => resolver()));
+  await rm(carpeta, { recursive: true, force: true });
 });
 
 test("sin firma responde 401 y dice el esquema", async () => {
@@ -107,7 +116,7 @@ test("fuera de la ventana de 30 segundos responde 401", async () => {
 
 test("una petición firmada antes de arrancar el servidor responde 401", async () => {
   const anterior = firmarPeticion(privada, { metodo: "GET", ruta: "/salud", fecha: arranque - 1 });
-  const recien = crearServidor({ clavePublica: publica, ahora: () => arranque + 1_000 });
+  const recien = crearServidor({ clavePublica: publica, raizBoveda, ahora: () => arranque + 1_000 });
   await new Promise<void>((resolver) => recien.listen(0, "127.0.0.1", resolver));
   const puertoOriginal = puerto;
   puerto = (recien.address() as AddressInfo).port;
@@ -179,4 +188,50 @@ test("con la caché de nonces llena responde 503 sin expulsar ninguno", async ()
   assert.equal((await pedir("GET", "/salud", usadas[0] ?? {})).codigo, 401);
   ahora += 30_001;
   assert.equal((await pedirFirmada("GET", "/salud")).codigo, 204);
+});
+
+test("con una petición firmada, /proyectos responde la lista en JSON", async () => {
+  const respuesta = await pedirFirmada("GET", "/proyectos");
+  assert.equal(respuesta.codigo, 200);
+  assert.equal(respuesta.cabeceras["content-type"], "application/json; charset=utf-8");
+  assert.equal(respuesta.cabeceras["cache-control"], "no-store");
+  assert.equal(respuesta.cabeceras["content-length"], String(Buffer.byteLength(respuesta.cuerpo)));
+  assert.equal(respuesta.cuerpo, JSON.stringify({ proyectos: ["agua", "Ñandú", "Trantor"], truncada: false }));
+});
+
+test("sin firma, /proyectos responde 401", async () => {
+  const respuesta = await pedir("GET", "/proyectos");
+  assert.equal(respuesta.codigo, 401);
+  assert.equal(respuesta.cuerpo, "");
+});
+
+test("con una petición firmada, POST /proyectos responde 405", async () => {
+  const respuesta = await pedirFirmada("POST", "/proyectos");
+  assert.equal(respuesta.codigo, 405);
+  assert.equal(respuesta.cabeceras.allow, "GET");
+});
+
+test("/proyectos con cuerpo firmado responde 413", async () => {
+  assert.equal((await pedirFirmada("GET", "/proyectos", "hola")).codigo, 413);
+});
+
+test("una consulta no cambia la ruta de /proyectos", async () => {
+  assert.equal((await pedirFirmada("GET", "/proyectos?todo=1")).codigo, 404);
+});
+
+test("sin bóveda, /proyectos responde 503 sin cuerpo", async () => {
+  const sinBoveda = crearServidor({ clavePublica: publica, raizBoveda: join(carpeta, "no-existe"), ahora: () => ahora });
+  await new Promise<void>((resolver) => sinBoveda.listen(0, "127.0.0.1", resolver));
+  const puertoOriginal = puerto;
+  puerto = (sinBoveda.address() as AddressInfo).port;
+  try {
+    const respuesta = await pedirFirmada("GET", "/proyectos");
+    assert.equal(respuesta.codigo, 503);
+    assert.equal(respuesta.cuerpo, "");
+    assert.equal(respuesta.cabeceras["content-length"], "0");
+  } finally {
+    puerto = puertoOriginal;
+    sinBoveda.closeAllConnections();
+    await new Promise<void>((resolver) => sinBoveda.close(() => resolver()));
+  }
 });
