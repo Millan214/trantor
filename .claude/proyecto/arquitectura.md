@@ -44,7 +44,7 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 | Servicio | Construcción | Root Directory | Watch paths | Reinicio | Dominios | Volumen | Variables |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `trantor` (agente) | `RAILWAY_DOCKERFILE_PATH=despliegue/agente/Dockerfile` | vacío (raíz del repositorio) | `/despliegue/agente/**`, `/servidor/agente/**` | On Failure | ninguno, ni proxy TCP | `/datos`, sin copias programadas: el plan Hobby no las permite (2026-12-06) | `CLAUDE_CODE_OAUTH_TOKEN` (o `ANTHROPIC_API_KEY` de respaldo), `GITHUB_TOKEN_LECTURA`, `CLAVE_PUBLICA_WEB` (desde F1.13; antes `SECRETO_AGENTE`, que el arranque ya rechaza) |
-| `web` (F2.2, todavía sin crear) | `RAILWAY_DOCKERFILE_PATH=despliegue/web/Dockerfile` | vacío (raíz del repositorio) | `/despliegue/web/**`, `/servidor/web/**`, `/web/**`, `/servidor/agente/src/firma.ts`, `/servidor/agente/src/proyectos.ts` | On Failure | ninguno, ni proxy TCP: solo `tailscale serve` dentro de la tailnet | `/datos` (`/datos/web` y `/datos/tailscale`) | `TS_AUTHKEY` (solo el primer arranque), `TS_HOSTNAME` (opcional), `CLAVE_PRIVADA_WEB`, `URL_AGENTE`, `USUARIO_TAILSCALE`, `EMPAREJAMIENTO_LIBRE_HASTA` (opcional) |
+| `web` (F2.2; creado el 2026-12-07 sin fuente conectada, a la espera de `TS_AUTHKEY`) | `RAILWAY_DOCKERFILE_PATH=despliegue/web/Dockerfile` | vacío (raíz del repositorio) | `/despliegue/web/**`, `/servidor/web/**`, `/web/**`, `/servidor/agente/src/firma.ts`, `/servidor/agente/src/proyectos.ts` | On Failure | ninguno, ni proxy TCP: solo `tailscale serve` dentro de la tailnet | `/datos` (`web-volume`; `/datos/web` y `/datos/tailscale`) | `TS_AUTHKEY` (solo el primer arranque), `TS_HOSTNAME` (opcional), `CLAVE_PRIVADA_WEB`, `URL_AGENTE`, `USUARIO_TAILSCALE`, `EMPAREJAMIENTO_LIBRE_HASTA` (opcional) |
 - Acceso a GitHub con tokens de grano fino: uno de solo lectura para los repositorios buenos y, cuando haga falta escribir, otro que solo escribe en los repositorios aparte. Sin GitHub Pro.
 - Lo dicho sobre contenedores y volúmenes viene de extractos de búsqueda, sin abrir la documentación completa. Compruébalo antes de basar código en ello.
 
@@ -69,7 +69,7 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 
 ## Servicio web
 
-Desde F2.2. El servidor está en `servidor/web/` (Fastify), la PWA en `web/` y la imagen en `despliegue/web/`. Especificación: `docs/specs/2026-12-06-f2-2-pwa.md`. Todavía no está en Railway.
+Desde F2.2. El servidor está en `servidor/web/` (Fastify), la PWA en `web/` y la imagen en `despliegue/web/`. Especificación: `docs/specs/2026-12-06-f2-2-pwa.md`. El servicio `web` existe en Railway desde el 2026-12-07, con el volumen `web-volume` en `/datos`, `RAILWAY_DOCKERFILE_PATH`, `URL_AGENTE` y `CLAVE_PRIVADA_WEB`. El par de claves se generó ese día con `clave-en-linea --generar` y la privada fue por tubería a Railway sin imprimirse; la pública sustituyó a la anterior en `CLAVE_PUBLICA_WEB` de `trantor`. Falta conectar la fuente (repositorio y rama), `TS_AUTHKEY` y `USUARIO_TAILSCALE`.
 
 - **Imagen.** `despliegue/web/Dockerfile`, de cuatro etapas sobre `node:22-bookworm-slim` fijada por digest:
   - la PWA, con `npm ci --ignore-scripts` y `npm run build` (`vite build` y `comprobar-dist`);
@@ -90,24 +90,27 @@ Desde F2.2. El servidor está en `servidor/web/` (Fastify), la PWA en `web/` y l
 - **`arrancar-red.sh`, como `web`.**
   - Lanza `tailscaled --tun=userspace-networking --no-logs-no-support` con el estado en `/datos/tailscale` y su socket de control en `/run/web`, sin las variables de la web en su entorno.
   - Si el nodo no tiene sesión, hace `tailscale up` con la clave desde el archivo, `--hostname` (por defecto `web`, un nombre neutro) y `--advertise-tags=tag:giskard-web`. Sin sesión ni clave, se niega a seguir. Con sesión y clave, avisa y no la usa. Siempre borra el archivo.
-  - `tailscale serve reset` y `tailscale serve --bg --https=443 unix:/run/web/web.sock`. Cada llamada a `tailscale` tiene un límite de 60 s y no lleva la clave privada en su entorno.
-  - Compara `serve status --json` con una lista blanca: solo `TCP` con `{"443": {"HTTPS": true}}` y `Web` con un único manejador `/` hacia `unix:/run/web/web.sock` en `<DNSName>:443`. Si trae Funnel (también en `Foreground`), `Services`, `TCPForward` o cualquier otra cosa, vuelve a hacer `reset` y no arranca.
-  - Deriva `ORIGEN_WEB` del `DNSName` del nodo (minúsculas, sin el punto final) y fija `SOCKET_WEB`. Las dos se ignoran si vienen de Railway.
+  - `tailscale serve reset` y `tailscale serve --bg --https=443 http://127.0.0.1:8080`. Hasta el 2026-12-07 apuntaba al socket Unix `/run/web/web.sock`, pero `tailscaled` 1.104.7 solo deja a root servir una ruta o un socket Unix (respondía «401 Unauthorized: must be root…») y la decisión es no usar root. Cada llamada a `tailscale` tiene un límite de 60 s y no lleva la clave privada en su entorno.
+  - Compara `serve status --json` con una lista blanca: solo `TCP` con `{"443": {"HTTPS": true}}` y `Web` con un único manejador `/` exactamente igual a `{"Proxy": "http://127.0.0.1:8080"}` en `<DNSName>:443` (la forma que escribe `ExpandProxyTargetValue` de 1.104.7 para ese destino: sin barra final y sin `AcceptAppCaps`). Si trae Funnel (también en `Foreground`), `Services`, `TCPForward` o cualquier otra cosa, vuelve a hacer `reset` y no arranca.
+  - Deriva `ORIGEN_WEB` del `DNSName` del nodo (minúsculas, sin el punto final); si viene de Railway, se ignora. `SOCKET_WEB` ya no existe.
   - Deja un vigilante: si `tailscaled` muere, manda `SIGHUP` a node, que sale con error para que Railway reinicie el servicio.
   - `exec node /opt/web/dist/web/src/principal.js`.
 - **Usuario.** `web` tiene el uid fijo 10001, sin home ni shell. La imagen final no lleva `npm`, `npx`, `corepack` ni `yarn`.
-- **Red.** El servidor escucha solo en el socket Unix `/run/web/web.sock`, 0600 y de `web`. No hay ningún puerto TCP: lo que no pase por `tailscale serve` no llega. Al arrancar imprime solo la clave pública derivada y el resultado de un `/salud` firmado al agente.
+- **Red.** El servidor escucha solo en `127.0.0.1:8080`, fijo en el código: no hace caso de `PORT` ni `HOST` y nunca escucha en `0.0.0.0` ni en `::`. Desde el 2026-12-07; antes, un socket Unix. Al arrancar imprime solo la clave pública derivada y el resultado de un `/salud` firmado al agente.
 - **Riesgo aceptado.** `tailscaled` y `node` corren con el mismo uid. Quien comprometa node puede leer `/datos/tailscale/tailscaled.state` (la clave del nodo) y usar el socket de control para cambiar `serve` o pedir Funnel. La comprobación de `serve` solo corre al arrancar.
   - **Requisito de la política de la tailnet:** `tag:giskard-web` no puede tener el atributo `funnel` en `nodeAttrs`. Es lo único que impide Funnel después del arranque. Se comprueba a mano en la consola de Tailscale al crear el servicio y en cada cambio de la política.
   - Mitigación: el `serve reset` de cada arranque.
   - Separar uids (un usuario para `tailscaled` y otro para node, con un grupo para el socket de la web) queda para más adelante, como dice la especificación.
+- **Riesgo aceptado (2026-12-07): el puerto 8080 por la tailnet.** En modo userspace, `tailscaled` puede reenviar una conexión de la tailnet a `100.x:8080` directamente a `127.0.0.1:8080`, sin pasar por `serve` y sin sus cabeceras de identidad. Con una `Tailscale-User-Login` falsa, alguien de la tailnet podría hacerse pasar por la persona.
+  - **Condición:** la ACL de la tailnet solo permite `tcp:443` hacia `tag:giskard-web`. Se comprueba a mano en la consola de Tailscale al crear el servicio y en cada cambio de la política.
+  - **Prueba:** desde el móvil, `http://<IP de Tailscale del nodo>:8080` no responde (punto 2 de abajo). Si responde, F2.2 no se cierra.
 - **Riesgo aceptado (RS11).** `tailscale serve --https` pide un certificado a Let's Encrypt y el nombre `<máquina>.<tailnet>.ts.net` queda en los registros públicos de transparencia de certificados. El nombre de máquina es neutro (`web` por defecto); el de la tailnet queda a la vista. No tiene arreglo técnico.
-- **Puerta de identidad.** La única identidad es la cabecera `Tailscale-User-Login` que pone `serve`. F2.2 no se da por cerrado hasta comprobar en Railway los puntos 1, 3 y 11 de abajo. La prueba mínima: una petición con `Tailscale-User-Login` falsa desde un dispositivo de la tailnet con otra identidad tiene que llegar con la identidad real. El resultado se anota aquí.
+- **Puerta de identidad.** La única identidad es la cabecera `Tailscale-User-Login` que pone `serve`. F2.2 no se da por cerrado hasta comprobar en Railway los puntos 1, 2, 3 y 11 de abajo. La prueba mínima: una petición con `Tailscale-User-Login` falsa desde un dispositivo de la tailnet con otra identidad tiene que llegar con la identidad real. El resultado se anota aquí.
 - **Con cero dispositivos activos basta la cabecera** (por diseño). Si caducan o se revocan todos, cualquier dispositivo del dueño en la tailnet se empareja solo. Depende de la ACL de la tailnet y de que la etiqueta no tenga `funnel`.
 - **Prueba.** `despliegue/web/tests/prueba-contenedor.sh` construye la imagen y otra con un `tailscale` simulado (`tests/tailscale-falso.sh`), que registra sus llamadas y simula el estado, Funnel y el `DNSName`. Con el `tailscaled` real solo prueba el caso sin sesión ni clave.
 - **Sin comprobar hasta Railway** (la lista de la especificación):
   1. Que `serve` borre las `Tailscale-User-*` del cliente y ponga las suyas, también al abrir el WebSocket, y no las ponga para dispositivos etiquetados.
-  2. Que `http://<IP de Tailscale>:8080` no responda desde otro dispositivo de la tailnet.
+  2. Que `http://<IP de Tailscale>:8080` no responda desde el móvil ni desde otro dispositivo de la tailnet: es la condición del riesgo aceptado del 2026-12-07. Hay que comprobarlo antes que la puerta de identidad.
   3. Qué `Host` y `X-Forwarded-*` pasa `serve`.
   4. El WebSocket a través de `serve` y su tiempo sin actividad.
   5. El estado en el volumen tras redesplegar: sin volver a autenticarse, mismo certificado, sin caducidad de la clave del nodo etiquetado.
@@ -116,7 +119,7 @@ Desde F2.2. El servidor está en `servidor/web/` (Fastify), la PWA en `web/` y l
   8. `DNSName` sirve para derivar `ORIGEN_WEB`.
   9. En el móvil: instalación, formato de `MediaRecorder` y la cookie `SameSite=Strict` al abrir la app instalada.
   10. La RAM real.
-  11. Que `serve` reenvíe al socket Unix con `tailscaled` en userspace y sin root, que `serve status --json` tenga exactamente la forma de la lista blanca de `arrancar-red.sh` (si trae algún campo más, la web no arranca y hay que ajustar la lista), que ningún proceso escuche en TCP (`cat /proc/net/tcp*`) y que `--advertise-tags` funcione con una clave ya etiquetada.
+  11. Que `serve` reenvíe a `http://127.0.0.1:8080` con `tailscaled` en userspace y sin root, que `serve status --json` tenga exactamente la forma de la lista blanca de `arrancar-red.sh` (si trae algún campo más, la web no arranca y hay que ajustar la lista), que en `/proc/net/tcp*` solo se escuche en `127.0.0.1:8080` y que `--advertise-tags` funcione con una clave ya etiquetada. El 2026-12-07 se vio en Railway que el socket Unix no vale sin root.
 
 ## Servidor interno del agente
 
