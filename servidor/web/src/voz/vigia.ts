@@ -78,11 +78,21 @@ export class VigiaDeCreditos {
   }
 
   private async leer(): Promise<number | null> {
+    const plazo = new AbortController();
+    const reloj = setTimeout(() => plazo.abort(), this.opciones.plazoMs ?? PLAZO_MS);
+    try {
+      return await this.pedirSuscripcion(plazo.signal);
+    } finally {
+      clearTimeout(reloj);
+    }
+  }
+
+  private async pedirSuscripcion(señal: AbortSignal): Promise<number | null> {
     const respuesta = await this.pedir(URL_SUSCRIPCION, {
       method: "GET",
       headers: { "xi-api-key": this.opciones.clave, accept: "application/json" },
       redirect: "error",
-      signal: AbortSignal.timeout(this.opciones.plazoMs ?? PLAZO_MS),
+      signal: señal,
     });
     const tipo = (respuesta.headers.get("content-type") ?? "").toLowerCase();
     if (respuesta.status !== 200 || !tipo.startsWith("application/json") || Number(respuesta.headers.get("content-length") ?? "0") > MAXIMO_RESPUESTA) {
