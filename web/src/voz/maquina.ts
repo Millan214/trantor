@@ -5,6 +5,8 @@ export type FaseDeVoz = "reposo" | "pidiendo-permiso" | "escuchando" | "enviando
 
 export type VozDeSalida = "callada" | "preparando" | "hablando";
 
+export type FuenteDeVoz = "elevenlabs" | "local";
+
 export interface EstadoDeVoz {
   fase: FaseDeVoz;
   turno: string | null;
@@ -13,6 +15,7 @@ export interface EstadoDeVoz {
   transcripcion: string | null;
   escribir: boolean;
   voz: VozDeSalida;
+  fuenteDeVoz: FuenteDeVoz | null;
   turnoDeVoz: string | null;
   avisoDeVoz: string | null;
 }
@@ -31,13 +34,26 @@ export type EventoDeVoz =
   | { tipo: "alternar-escritura" }
   | { tipo: "texto-enviado"; turno: string }
   | { tipo: "voz-preparada"; turno: string }
-  | { tipo: "voz-suena"; turno: string }
-  | { tipo: "voz-acabada"; turno: string; sonado: boolean }
-  | { tipo: "voz-no"; turno: string; motivo: MotivoSinVoz };
+  | { tipo: "voz-suena"; turno: string; fuente: FuenteDeVoz }
+  | { tipo: "voz-acabada"; turno: string; sonado: boolean; fuente: FuenteDeVoz }
+  | { tipo: "voz-no"; turno: string; motivo: MotivoSinVoz }
+  | { tipo: "voz-local"; turno: string; motivo: MotivoSinVoz | null }
+  | { tipo: "sin-voz-local"; turno: string }
+  | { tipo: "callar" };
 
 export const MENSAJE_CONEXION_PERDIDA = "Se ha perdido la conexión con el servidor.";
 
-const CALLADA = { voz: "callada", turnoDeVoz: null, avisoDeVoz: null } as const;
+export const AVISOS_DE_RESPALDO: Readonly<Record<MotivoSinVoz, string>> = {
+  "sin-creditos": "Uso la voz del móvil: se han acabado los créditos de ElevenLabs.",
+  "tope-diario": "Uso la voz del móvil: hoy ya se ha gastado el cupo de ElevenLabs.",
+  fallida: "Uso la voz del móvil: ElevenLabs no ha podido leer la respuesta.",
+  "sin-sintetizador": "Uso la voz del móvil: ElevenLabs no está activado.",
+};
+
+export const AVISO_LOCAL_FALLIDA = "La voz del móvil no ha podido leer la respuesta.";
+export const AVISO_SIN_VOZ_LOCAL = "Este móvil no tiene una voz en español. La respuesta está escrita.";
+
+const CALLADA = { voz: "callada", fuenteDeVoz: null, turnoDeVoz: null, avisoDeVoz: null } as const;
 
 export const ESTADO_INICIAL: EstadoDeVoz = { fase: "reposo", turno: null, respuesta: null, error: null, transcripcion: null, escribir: false, ...CALLADA };
 
@@ -47,6 +63,10 @@ const RESPALDO: ReadonlySet<CodigoDeErrorDeTurno> = new Set(CODIGOS_CON_RESPALDO
 
 function aError(estado: EstadoDeVoz, mensaje: string, escribir = estado.escribir): EstadoDeVoz {
   return { ...estado, fase: "error", turno: null, error: mensaje, escribir };
+}
+
+function deLaVoz(estado: EstadoDeVoz, turno: string, fuente: FuenteDeVoz): boolean {
+  return estado.turnoDeVoz === turno && (estado.fuenteDeVoz === null || estado.fuenteDeVoz === fuente);
 }
 
 function delTurno(estado: EstadoDeVoz, turno: string): boolean {
@@ -71,7 +91,7 @@ export function transicion(estado: EstadoDeVoz, evento: EventoDeVoz): EstadoDeVo
       return delTurno(estado, evento.turno) && estado.fase !== "pensando" ? { ...estado, fase: "pensando" } : estado;
     case "respuesta":
       return delTurno(estado, evento.turno)
-        ? { ...estado, fase: "reposo", turno: null, respuesta: evento.texto, error: null, voz: "callada", turnoDeVoz: evento.turno, avisoDeVoz: null }
+        ? { ...estado, ...CALLADA, fase: "reposo", turno: null, respuesta: evento.texto, error: null, turnoDeVoz: evento.turno }
         : estado;
     case "error-de-turno":
       if (!CON_TURNO.has(estado.fase)) return estado;
@@ -86,13 +106,21 @@ export function transicion(estado: EstadoDeVoz, evento: EventoDeVoz): EstadoDeVo
     case "texto-enviado":
       return LIBRES.has(estado.fase) ? { ...estado, ...CALLADA, fase: "pensando", turno: evento.turno, error: null, transcripcion: null } : estado;
     case "voz-preparada":
-      return estado.turnoDeVoz === evento.turno ? { ...estado, voz: "preparando", avisoDeVoz: null } : estado;
+      return estado.turnoDeVoz === evento.turno ? { ...estado, voz: "preparando", fuenteDeVoz: "elevenlabs", avisoDeVoz: null } : estado;
     case "voz-suena":
-      return estado.turnoDeVoz === evento.turno ? { ...estado, voz: "hablando" } : estado;
+      return deLaVoz(estado, evento.turno, evento.fuente) ? { ...estado, voz: "hablando", fuenteDeVoz: evento.fuente } : estado;
     case "voz-acabada":
-      if (estado.turnoDeVoz !== evento.turno) return estado;
-      return { ...estado, voz: "callada", avisoDeVoz: evento.sonado ? null : AVISOS_SIN_VOZ.fallida };
+      if (!deLaVoz(estado, evento.turno, evento.fuente)) return estado;
+      if (evento.sonado) return { ...estado, voz: "callada", fuenteDeVoz: null };
+      return { ...estado, voz: "callada", fuenteDeVoz: null, avisoDeVoz: evento.fuente === "local" ? AVISO_LOCAL_FALLIDA : AVISOS_SIN_VOZ.fallida };
     case "voz-no":
-      return estado.turnoDeVoz === evento.turno ? { ...estado, voz: "callada", avisoDeVoz: AVISOS_SIN_VOZ[evento.motivo] } : estado;
+      return estado.turnoDeVoz === evento.turno ? { ...estado, voz: "callada", fuenteDeVoz: null, avisoDeVoz: AVISOS_SIN_VOZ[evento.motivo] } : estado;
+    case "voz-local":
+      if (estado.turnoDeVoz !== evento.turno) return estado;
+      return { ...estado, voz: "preparando", fuenteDeVoz: "local", avisoDeVoz: evento.motivo === null ? null : AVISOS_DE_RESPALDO[evento.motivo] };
+    case "sin-voz-local":
+      return estado.turnoDeVoz === evento.turno ? { ...estado, voz: "callada", fuenteDeVoz: null, avisoDeVoz: AVISO_SIN_VOZ_LOCAL } : estado;
+    case "callar":
+      return { ...estado, voz: "callada", fuenteDeVoz: null, turnoDeVoz: null };
   }
 }

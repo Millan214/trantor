@@ -44,7 +44,7 @@ test("como mucho N turnos por minuto y dispositivo", () => {
 });
 
 test("el turno junta el audio y se niega a pasar del límite", () => {
-  const turno = new Turno({ id: ID, proyecto: null, formato: "audio/mp4", dispositivo: "d1" }, 1000, 10, 100);
+  const turno = new Turno({ id: ID, proyecto: null, formato: "audio/mp4", dispositivo: "d1", voz: "elevenlabs" }, 1000, 10, 100);
   assert.equal(turno.agregar(Buffer.from("12345")), true);
   assert.equal(turno.agregar(Buffer.from("67890")), true);
   assert.equal(turno.agregar(Buffer.from("x")), false);
@@ -62,7 +62,7 @@ test("el manejador provisional anota para el proyecto sin repetir lo dicho", asy
 });
 
 test("el turno se niega a pasar del número de tramas", () => {
-  const turno = new Turno({ id: ID, proyecto: null, formato: "audio/mp4", dispositivo: "d1" }, 0, 1000, 2);
+  const turno = new Turno({ id: ID, proyecto: null, formato: "audio/mp4", dispositivo: "d1", voz: "elevenlabs" }, 0, 1000, 2);
   assert.equal(turno.agregar(Buffer.from("a")), true);
   assert.equal(turno.agregar(Buffer.from("b")), true);
   assert.equal(turno.agregar(Buffer.from("c")), false);

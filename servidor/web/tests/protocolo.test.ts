@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CODIGOS_CON_RESPALDO, CODIGOS_DE_ERROR, ESTADOS, FORMATOS, LIMITES, MAXIMO_TEXTO, MENSAJES_DE_ERROR, analizarMensajeCliente, quitarInvisibles } from "../src/protocolo.js";
+import { CODIGOS_CON_RESPALDO, CODIGOS_DE_ERROR, ESTADOS, FORMATOS, LIMITES, MAXIMO_TEXTO, MENSAJES_DE_ERROR, PREFERENCIAS_DE_VOZ, analizarMensajeCliente, quitarInvisibles } from "../src/protocolo.js";
 
 const ID = "3f1c2a9e-8b7d-4c6e-9a5b-1d2e3f4a5b6c";
 
@@ -116,3 +116,47 @@ test("la voz de salida tiene formato, tamaños y motivos cerrados", async () => 
   assert.deepEqual([...protocolo.MOTIVOS_SIN_VOZ], ["sin-creditos", "tope-diario", "fallida", "sin-sintetizador"]);
   for (const motivo of protocolo.MOTIVOS_SIN_VOZ) assert.ok(protocolo.AVISOS_SIN_VOZ[motivo].length > 0, motivo);
 });
+
+test("las preferencias de voz son una lista cerrada", () => {
+  assert.deepEqual([...PREFERENCIAS_DE_VOZ], ["elevenlabs", "local", "callada"]);
+});
+
+for (const voz of ["elevenlabs", "local", "callada"] as const) {
+  test(`inicio y texto aceptan la preferencia de voz ${voz}`, () => {
+    assert.deepEqual(analizarMensajeCliente(JSON.stringify({ tipo: "inicio", id: ID, proyecto: null, formato: "audio/mp4", voz })), {
+      tipo: "inicio",
+      id: ID,
+      proyecto: null,
+      formato: "audio/mp4",
+      voz,
+    });
+    assert.deepEqual(analizarMensajeCliente(JSON.stringify({ tipo: "texto", id: ID, proyecto: "agua", texto: "hola", voz })), {
+      tipo: "texto",
+      id: ID,
+      proyecto: "agua",
+      texto: "hola",
+      voz,
+    });
+  });
+}
+
+test("sin preferencia de voz el mensaje sigue valiendo y no la inventa", () => {
+  const inicio = analizarMensajeCliente(JSON.stringify({ tipo: "inicio", id: ID, proyecto: null, formato: "audio/mp4" }));
+  const texto = analizarMensajeCliente(JSON.stringify({ tipo: "texto", id: ID, proyecto: null, texto: "hola" }));
+  assert.equal(inicio !== null && "voz" in inicio, false);
+  assert.equal(texto !== null && "voz" in texto, false);
+});
+
+for (const [descripcion, texto] of [
+  ["de inicio con una voz desconocida", JSON.stringify({ tipo: "inicio", id: ID, proyecto: null, formato: "audio/mp4", voz: "google" })],
+  ["de inicio con la voz a null", JSON.stringify({ tipo: "inicio", id: ID, proyecto: null, formato: "audio/mp4", voz: null })],
+  ["de texto con la voz en mayúsculas", JSON.stringify({ tipo: "texto", id: ID, proyecto: null, texto: "hola", voz: "LOCAL" })],
+  ["de texto con la voz que no es texto", JSON.stringify({ tipo: "texto", id: ID, proyecto: null, texto: "hola", voz: 1 })],
+  ["de texto con voz y campos de más", JSON.stringify({ tipo: "texto", id: ID, proyecto: null, texto: "hola", voz: "local", extra: 1 })],
+  ["de fin con voz", JSON.stringify({ tipo: "fin", id: ID, voz: "local" })],
+  ["de cancelar con voz", JSON.stringify({ tipo: "cancelar", id: ID, voz: "local" })],
+] as [string, string][]) {
+  test(`rechaza un mensaje ${descripcion}`, () => {
+    assert.equal(analizarMensajeCliente(texto), null);
+  });
+}

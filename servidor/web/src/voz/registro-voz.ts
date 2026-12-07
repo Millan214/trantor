@@ -3,7 +3,7 @@ import type { FalloDeTranscripcion } from "./transcriptor.js";
 
 export type MotivoDeRechazo = "sin-voz" | "sin-transcriptor" | "tope-diario" | "cupo-ilegible" | "cancelada" | "interno" | FalloDeTranscripcion;
 
-export type MotivoSinHablar = "creditos-agotados" | "tope-diario" | "cupo-ilegible" | "cancelada" | "interno" | FalloDeSintesis;
+export type MotivoSinHablar = "creditos-agotados" | "tope-diario" | "cupo-ilegible" | "cancelada" | "interno" | "preferencia" | FalloDeSintesis;
 
 export interface UsoDeVoz {
   evento: "transcrita" | "rechazada";

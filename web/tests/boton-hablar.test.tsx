@@ -16,6 +16,16 @@ function boton(): HTMLButtonElement {
   return encontrado;
 }
 
+function opcionDeVoz(nombre: string): HTMLButtonElement {
+  return screen.getByRole("button", { name: nombre }) as HTMLButtonElement;
+}
+
+function escribirYEnviar(texto: string): void {
+  fireEvent.click(screen.getByRole("button", { name: "Escribir" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Escribe a Giskard" }), { target: { value: texto } });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+}
+
 function cuadro(): HTMLTextAreaElement {
   return screen.getByRole("textbox", { name: "Escribe a Giskard" }) as HTMLTextAreaElement;
 }
@@ -48,7 +58,7 @@ describe("BotonHablar", () => {
   it("al pulsar abre el micrófono, conecta y manda el inicio con el proyecto", async () => {
     const { voz } = await empezar(vozFalsa(), "Casa");
     expect(voz.conexion.abrir).toHaveBeenCalled();
-    expect(voz.enviados()[0]).toEqual({ tipo: "inicio", id: TURNO, proyecto: "Casa", formato: "audio/webm;codecs=opus" });
+    expect(voz.enviados()[0]).toEqual({ tipo: "inicio", id: TURNO, proyecto: "Casa", formato: "audio/webm;codecs=opus", voz: "elevenlabs" });
     expect(voz.microfono.grabar).toHaveBeenCalled();
     expect(boton().textContent).toBe("Terminar");
     expect(screen.getByRole("status").textContent).toBe("Te escucho. Pulsa otra vez para terminar.");
@@ -213,7 +223,7 @@ describe("BotonHablar", () => {
     fireEvent.change(cuadro(), { target: { value: "  compra\tpan\r\ny leche  " } });
     expect(enviar.disabled).toBe(false);
     fireEvent.click(enviar);
-    await waitFor(() => expect(voz.enviados()[0]).toEqual({ tipo: "texto", id: TURNO, proyecto: "Casa", texto: "compra pan\ny leche" }));
+    await waitFor(() => expect(voz.enviados()[0]).toEqual({ tipo: "texto", id: TURNO, proyecto: "Casa", texto: "compra pan\ny leche", voz: "elevenlabs" }));
     await waitFor(() => expect(cuadro().value).toBe(""));
     expect(screen.getByRole("status").textContent).toBe("Giskard está pensando…");
     expect(boton().disabled).toBe(true);
@@ -301,7 +311,7 @@ describe("BotonHablar con la voz de salida", () => {
     act(() => voz.servidor().alMensaje({ tipo: "voz-fin", id: TURNO, bytes: 2 }));
     expect(voz.altavoz.terminar).toHaveBeenCalledWith(TURNO, 2);
     act(() => voz.sonido().alSonar(TURNO));
-    expect(screen.getByRole("status").textContent).toBe("Giskard está hablando…");
+    expect(screen.getByRole("status").textContent).toBe("Giskard está hablando (ElevenLabs)…");
     expect(boton().disabled).toBe(false);
     act(() => voz.sonido().alAcabar(TURNO, true));
     expect(screen.getByRole("status").textContent).toBe("Pulsa para hablar.");
@@ -318,7 +328,7 @@ describe("BotonHablar con la voz de salida", () => {
     const callados = voz.altavoz.callar.mock.calls.length;
     fireEvent.click(boton());
     expect(voz.altavoz.callar.mock.calls.length).toBe(callados + 1);
-    expect(screen.getByRole("status").textContent).not.toBe("Giskard está hablando…");
+    expect(screen.getByRole("status").textContent).not.toContain("Giskard está hablando");
     act(() => voz.servidor().alMensaje({ tipo: "voz-fin", id: TURNO, bytes: 2 }));
     expect(voz.altavoz.terminar).toHaveBeenCalledTimes(1);
   });
@@ -355,5 +365,182 @@ describe("BotonHablar con la voz de salida", () => {
     const callados = voz.altavoz.callar.mock.calls.length;
     vista.unmount();
     expect(voz.altavoz.callar.mock.calls.length).toBe(callados + 1);
+  });
+
+  it("el selector de voz tiene las tres opciones y empieza en ElevenLabs", () => {
+    montar();
+    const grupo = screen.getByRole("group", { name: "Voz de Giskard" });
+    const opciones = Array.from(grupo.querySelectorAll("button")).map((opcion) => [opcion.textContent, opcion.getAttribute("aria-pressed")]);
+    expect(opciones).toEqual([
+      ["ElevenLabs", "true"],
+      ["Voz del móvil", "false"],
+      ["Sin voz", "false"],
+    ]);
+  });
+
+  it("sin voz en español la opción del móvil está desactivada y lo explica", () => {
+    montar();
+    const local = opcionDeVoz("Voz del móvil");
+    expect(local.disabled).toBe(true);
+    const explicacion = document.getElementById(local.getAttribute("aria-describedby") ?? "");
+    expect(explicacion?.textContent).toBe("Este móvil no tiene una voz en español.");
+  });
+
+  it("la opción del móvil se activa cuando llegan las voces", () => {
+    const voz = vozFalsa();
+    montar(voz);
+    expect(opcionDeVoz("Voz del móvil").disabled).toBe(true);
+    act(() => voz.cambiarVozLocal(true));
+    expect(opcionDeVoz("Voz del móvil").disabled).toBe(false);
+    expect(opcionDeVoz("Voz del móvil").hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it("elegir la voz la guarda en el dispositivo y la manda en cada turno", async () => {
+    const voz = vozFalsa({ vozLocal: true });
+    montar(voz);
+    fireEvent.click(opcionDeVoz("Sin voz"));
+    expect(opcionDeVoz("Sin voz").getAttribute("aria-pressed")).toBe("true");
+    expect(opcionDeVoz("ElevenLabs").getAttribute("aria-pressed")).toBe("false");
+    expect(localStorage.getItem("giskard.voz")).toBe("callada");
+    escribirYEnviar("hola");
+    await waitFor(() => expect(voz.enviados()[0]).toEqual({ tipo: "texto", id: TURNO, proyecto: null, texto: "hola", voz: "callada" }));
+  });
+
+  it("recuerda la voz elegida al volver a abrir", () => {
+    localStorage.setItem("giskard.voz", "local");
+    montar(vozFalsa({ vozLocal: true }));
+    expect(opcionDeVoz("Voz del móvil").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("con la voz del móvil lee la respuesta en el móvil y dice cuál suena", async () => {
+    localStorage.setItem("giskard.voz", "local");
+    const voz = vozFalsa({ vozLocal: true });
+    montar(voz);
+    escribirYEnviar("hola");
+    await waitFor(() => expect(voz.enviados()[0]).toMatchObject({ tipo: "texto", voz: "local" }));
+    act(() => voz.servidor().alMensaje({ tipo: "respuesta", id: TURNO, texto: "Hola." }));
+    expect(voz.vozLocal.decir).toHaveBeenCalledWith(TURNO, "Hola.");
+    act(() => voz.local().alSonar(TURNO));
+    expect(screen.getByRole("status").textContent).toBe("Giskard está hablando (voz del móvil)…");
+    act(() => voz.local().alAcabar(TURNO, true));
+    expect(screen.getByRole("status").textContent).toBe("Pulsa para hablar.");
+    expect(document.querySelector(".aviso-voz")).toBeNull();
+  });
+
+  it("con la voz del móvil elegida pero sin voz en español, lo avisa y no usa ElevenLabs", async () => {
+    localStorage.setItem("giskard.voz", "local");
+    const voz = vozFalsa();
+    montar(voz);
+    escribirYEnviar("hola");
+    await waitFor(() => expect(voz.enviados()[0]).toMatchObject({ voz: "local" }));
+    act(() => voz.servidor().alMensaje({ tipo: "respuesta", id: TURNO, texto: "Hola." }));
+    expect(voz.vozLocal.decir).not.toHaveBeenCalled();
+    expect(document.querySelector(".aviso-voz")?.textContent).toBe("Este móvil no tiene una voz en español. La respuesta está escrita.");
+  });
+
+  it("sin voz no lee nada ni avisa", async () => {
+    localStorage.setItem("giskard.voz", "callada");
+    const voz = vozFalsa({ vozLocal: true });
+    montar(voz);
+    escribirYEnviar("hola");
+    await waitFor(() => expect(voz.enviados()[0]).toMatchObject({ voz: "callada" }));
+    act(() => voz.servidor().alMensaje({ tipo: "respuesta", id: TURNO, texto: "Hola." }));
+    expect(voz.vozLocal.decir).not.toHaveBeenCalled();
+    expect(document.querySelector(".aviso-voz")).toBeNull();
+  });
+
+  it("si ElevenLabs no puede hablar, usa la voz del móvil y dice por qué", async () => {
+    const voz = vozFalsa({ vozLocal: true });
+    await empezar(voz);
+    fireEvent.click(boton());
+    responder(voz);
+    act(() => voz.servidor().alMensaje({ tipo: "voz-no", id: TURNO, motivo: "sin-creditos" }));
+    expect(voz.vozLocal.decir).toHaveBeenCalledWith(TURNO, "Hola");
+    expect(document.querySelector(".aviso-voz")?.textContent).toBe("Uso la voz del móvil: se han acabado los créditos de ElevenLabs.");
+    act(() => voz.local().alSonar(TURNO));
+    expect(screen.getByRole("status").textContent).toBe("Giskard está hablando (voz del móvil)…");
+  });
+
+  it("si el audio de ElevenLabs no suena, usa la voz del móvil", async () => {
+    const voz = vozFalsa({ vozLocal: true });
+    await empezar(voz);
+    fireEvent.click(boton());
+    responder(voz);
+    act(() => voz.servidor().alMensaje({ tipo: "voz", id: TURNO, formato: "audio/mpeg" }));
+    act(() => voz.servidor().alMensaje({ tipo: "voz-fin", id: TURNO, bytes: 2 }));
+    act(() => voz.sonido().alAcabar(TURNO, false));
+    expect(voz.vozLocal.decir).toHaveBeenCalledWith(TURNO, "Hola");
+    expect(document.querySelector(".aviso-voz")?.textContent).toBe("Uso la voz del móvil: ElevenLabs no ha podido leer la respuesta.");
+  });
+
+  it("si ElevenLabs acaba bien, no usa la voz del móvil", async () => {
+    const voz = vozFalsa({ vozLocal: true });
+    await empezar(voz);
+    fireEvent.click(boton());
+    responder(voz);
+    act(() => voz.servidor().alMensaje({ tipo: "voz", id: TURNO, formato: "audio/mpeg" }));
+    act(() => voz.sonido().alSonar(TURNO));
+    act(() => voz.sonido().alAcabar(TURNO, true));
+    expect(voz.vozLocal.decir).not.toHaveBeenCalled();
+  });
+
+  it("al pulsar calla y desbloquea también la voz del móvil antes de esperar a nada", async () => {
+    const voz = vozFalsa({ vozLocal: true });
+    montar(voz);
+    fireEvent.click(boton());
+    expect(voz.vozLocal.callar).toHaveBeenCalledTimes(1);
+    expect(voz.vozLocal.desbloquear).toHaveBeenCalledTimes(1);
+    expect(voz.vozLocal.callar.mock.invocationCallOrder[0] ?? Infinity).toBeLessThan(voz.vozLocal.desbloquear.mock.invocationCallOrder[0] ?? 0);
+    await waitFor(() => expect(voz.conexion.abrir).toHaveBeenCalled());
+    expect(voz.vozLocal.desbloquear.mock.invocationCallOrder[0] ?? Infinity).toBeLessThan(voz.conexion.abrir.mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it("el botón Callar aparece mientras habla y la calla", async () => {
+    localStorage.setItem("giskard.voz", "local");
+    const voz = vozFalsa({ vozLocal: true });
+    montar(voz);
+    expect(screen.queryByRole("button", { name: "Callar" })).toBeNull();
+    escribirYEnviar("hola");
+    await waitFor(() => expect(voz.enviados()[0]).toMatchObject({ voz: "local" }));
+    act(() => voz.servidor().alMensaje({ tipo: "respuesta", id: TURNO, texto: "Hola." }));
+    act(() => voz.local().alSonar(TURNO));
+    const llamadas = voz.vozLocal.callar.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Callar" }));
+    expect(voz.vozLocal.callar.mock.calls.length).toBe(llamadas + 1);
+    expect(voz.altavoz.callar).toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toBe("Pulsa para hablar.");
+    expect(screen.queryByRole("button", { name: "Callar" })).toBeNull();
+  });
+
+  it("elegir Sin voz mientras habla la calla", async () => {
+    const voz = vozFalsa({ vozLocal: true });
+    await empezar(voz);
+    fireEvent.click(boton());
+    responder(voz);
+    act(() => voz.servidor().alMensaje({ tipo: "voz", id: TURNO, formato: "audio/mpeg" }));
+    act(() => voz.sonido().alSonar(TURNO));
+    const llamadas = voz.altavoz.callar.mock.calls.length;
+    fireEvent.click(opcionDeVoz("Sin voz"));
+    expect(voz.altavoz.callar.mock.calls.length).toBe(llamadas + 1);
+    expect(screen.getByRole("status").textContent).toBe("Pulsa para hablar.");
+  });
+
+  it("si se cambia a la voz del móvil a mitad de turno, usa la del móvil e ignora el audio de ElevenLabs", async () => {
+    const voz = vozFalsa({ vozLocal: true });
+    montar(voz);
+    escribirYEnviar("hola");
+    await waitFor(() => expect(voz.enviados()[0]).toMatchObject({ voz: "elevenlabs" }));
+    fireEvent.click(opcionDeVoz("Voz del móvil"));
+    act(() => voz.servidor().alMensaje({ tipo: "respuesta", id: TURNO, texto: "Hola." }));
+    expect(voz.vozLocal.decir).toHaveBeenCalledWith(TURNO, "Hola.");
+    act(() => voz.servidor().alMensaje({ tipo: "voz", id: TURNO, formato: "audio/mpeg" }));
+    expect(voz.altavoz.empezar).not.toHaveBeenCalled();
+  });
+
+  it("al desmontarse suelta la voz del móvil", () => {
+    const voz = vozFalsa({ vozLocal: true });
+    const { vista } = montar(voz);
+    vista.unmount();
+    expect(voz.vozLocal.soltar).toHaveBeenCalled();
   });
 });

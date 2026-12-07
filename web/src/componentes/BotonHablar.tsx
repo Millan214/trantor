@@ -1,7 +1,9 @@
+import { useId } from "react";
 import { CuadroDeTexto } from "./CuadroDeTexto";
 import { useVoz } from "../voz/useVoz";
 import type { DependenciasDeVoz } from "../voz/useVoz";
-import type { FaseDeVoz } from "../voz/maquina";
+import type { FaseDeVoz, FuenteDeVoz } from "../voz/maquina";
+import type { PreferenciaDeVoz } from "../protocolo";
 
 interface Propiedades {
   proyecto: string | null;
@@ -30,15 +32,35 @@ const ESTADOS: Readonly<Record<Exclude<FaseDeVoz, "error">, string>> = {
   pensando: "Giskard está pensando…",
 };
 
-const HABLANDO = "Giskard está hablando…";
+const HABLANDO: Readonly<Record<FuenteDeVoz, string>> = {
+  elevenlabs: "Giskard está hablando (ElevenLabs)…",
+  local: "Giskard está hablando (voz del móvil)…",
+};
+
+const OPCIONES_DE_VOZ: readonly { valor: PreferenciaDeVoz; nombre: string }[] = [
+  { valor: "elevenlabs", nombre: "ElevenLabs" },
+  { valor: "local", nombre: "Voz del móvil" },
+  { valor: "callada", nombre: "Sin voz" },
+];
+
+const SIN_VOZ_LOCAL = "Este móvil no tiene una voz en español.";
 
 const ACTIVAS: ReadonlySet<FaseDeVoz> = new Set(["reposo", "escuchando", "error"]);
 
 export function BotonHablar({ proyecto, alSalir, comprobarSesion, alProyectoDesconocido, dependencias }: Propiedades) {
-  const { estado, pulsar, enviarTexto, alternarEscritura } = useVoz({ proyecto, alSalir, comprobarSesion, alProyectoDesconocido, dependencias });
+  const { estado, pulsar, enviarTexto, alternarEscritura, preferencia, vozLocalDisponible, elegirVoz, callar } = useVoz({
+    proyecto,
+    alSalir,
+    comprobarSesion,
+    alProyectoDesconocido,
+    dependencias,
+  });
+  const idSinVozLocal = useId();
   const escuchando = estado.fase === "escuchando";
-  const hablando = estado.fase === "reposo" && estado.voz === "hablando";
-  const anuncio = estado.fase === "error" ? (estado.error ?? "") : hablando ? HABLANDO : ESTADOS[estado.fase];
+  const libre = estado.fase === "reposo";
+  const hablando = libre && estado.voz === "hablando";
+  const sonando = libre && estado.voz !== "callada";
+  const anuncio = estado.fase === "error" ? (estado.error ?? "") : hablando ? HABLANDO[estado.fuenteDeVoz ?? "elevenlabs"] : ESTADOS[estado.fase];
 
   return (
     <section className="hablar" aria-label="Hablar con Giskard">
@@ -52,6 +74,36 @@ export function BotonHablar({ proyecto, alSalir, comprobarSesion, alProyectoDesc
       <p role="status" aria-live="polite" className={estado.fase === "error" ? "estado-voz error" : "estado-voz"}>
         {anuncio}
       </p>
+      {sonando && (
+        <button type="button" className="secundario boton-callar" onClick={callar}>
+          Callar
+        </button>
+      )}
+      <div className="selector-voz">
+        <div role="group" aria-label="Voz de Giskard" className="opciones-voz">
+          {OPCIONES_DE_VOZ.map(({ valor, nombre }) => {
+            const sinVozLocal = valor === "local" && !vozLocalDisponible;
+            return (
+              <button
+                key={valor}
+                type="button"
+                className="opcion-voz"
+                aria-pressed={preferencia === valor}
+                disabled={sinVozLocal}
+                aria-describedby={sinVozLocal ? idSinVozLocal : undefined}
+                onClick={() => elegirVoz(valor)}
+              >
+                {nombre}
+              </button>
+            );
+          })}
+        </div>
+        {!vozLocalDisponible && (
+          <p id={idSinVozLocal} className="detalle">
+            {SIN_VOZ_LOCAL}
+          </p>
+        )}
+      </div>
       <button type="button" className="secundario boton-escribir" aria-expanded={estado.escribir} onClick={alternarEscritura}>
         Escribir
       </button>
