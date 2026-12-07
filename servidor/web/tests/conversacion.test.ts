@@ -3,8 +3,12 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import WebSocket from "ws";
-import type { ManejadorDeTurno, TurnoCompleto } from "../src/conversacion/turno.js";
-import type { LimitesDeConversacion } from "../src/conversacion/socket.js";
+import type { ManejadorDeTurno, PeticionDeTurno } from "../src/conversacion/turno.js";
+import type { Cupo, LimitesDeConversacion } from "../src/conversacion/socket.js";
+import type { Reserva } from "../src/voz/cupo.js";
+import type { UsoDeVoz } from "../src/voz/registro-voz.js";
+import { ErrorDeTranscripcion } from "../src/voz/transcriptor.js";
+import type { Transcriptor } from "../src/voz/transcriptor.js";
 import { INACTIVIDAD_MS } from "../src/acceso/tokens.js";
 import { INICIO, ORIGEN_DE_PRUEBA, USUARIO_DE_PRUEBA, emparejarPrimero, pedir, prepararEntorno } from "./apoyo.js";
 import type { Entorno } from "./apoyo.js";
@@ -14,24 +18,51 @@ const OTRO = "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b";
 let entorno: Entorno;
 let url: string;
 let token: string;
-let turnos: TurnoCompleto[];
+let turnos: PeticionDeTurno[];
+let audios: { audio: string; formato: string }[];
+let reservas: number[];
+let usos: UsoDeVoz[];
 let abiertos: WebSocket[];
 
 interface Preparacion {
   limites?: Partial<LimitesDeConversacion>;
   manejador?: ManejadorDeTurno;
+  transcriptor?: Transcriptor | null;
+  reserva?: Reserva;
+}
+
+function transcriptorFalso(): Transcriptor {
+  return {
+    transcribir: async (audio, formato) => {
+      audios.push({ audio: audio.toString(), formato });
+      return `dicho ${audio.toString()}`;
+    },
+  };
 }
 
 async function preparar(preparacion: Preparacion = {}): Promise<void> {
   turnos = [];
+  audios = [];
+  reservas = [];
+  usos = [];
   abiertos = [];
+  const cupo: Cupo = {
+    reservar: async (segundos) => {
+      reservas.push(segundos);
+      return preparacion.reserva ?? "ok";
+    },
+    hoy: () => reservas.reduce((total, segundos) => total + segundos, 0),
+  };
+  const transcriptor = preparacion.transcriptor === undefined ? transcriptorFalso() : preparacion.transcriptor;
   entorno = await prepararEntorno({
     manejadorDeTurno:
       preparacion.manejador ??
-      (async (turno) => {
-        turnos.push(turno);
-        return `recibido ${turno.audio.length}`;
+      (async (peticion) => {
+        turnos.push(peticion);
+        return `recibido ${peticion.texto}`;
       }),
+    transcripcion: transcriptor === null ? null : { transcriptor, cupo },
+    registroDeVoz: (uso) => usos.push(uso),
     ...(preparacion.limites === undefined ? {} : { limitesDeConversacion: preparacion.limites }),
   });
   token = await emparejarPrimero(entorno);
@@ -101,6 +132,15 @@ function inicio(socket: WebSocket, cambios: Record<string, unknown> = {}): void 
   socket.send(JSON.stringify({ tipo: "inicio", id: ID, proyecto: null, formato: "audio/webm;codecs=opus", ...cambios }));
 }
 
+function fin(socket: WebSocket, id = ID, ms = 1000): void {
+  entorno.reloj.ahora += ms;
+  socket.send(JSON.stringify({ tipo: "fin", id }));
+}
+
+function escribir(socket: WebSocket, cambios: Record<string, unknown> = {}): void {
+  socket.send(JSON.stringify({ tipo: "texto", id: ID, proyecto: null, texto: "hola", ...cambios }));
+}
+
 test("sin identidad, sin origen o con otro origen no se abre", async () => {
   await preparar();
   assert.equal(await rechazo({ "tailscale-user-login": undefined }), "403");
@@ -116,7 +156,7 @@ test("sin cookie no se abre, ni con el token en la URL", async () => {
   assert.equal(await rechazo({ cookie: "__Host-sesion=basura" }), "401");
 });
 
-test("un turno completo: recibiendo, pensando y la respuesta del manejador", async () => {
+test("un turno de voz: recibiendo, transcribiendo, transcripción, pensando y la respuesta", async () => {
   await preparar();
   const socket = await abrir();
   const leer = lector(socket);
@@ -124,15 +164,21 @@ test("un turno completo: recibiendo, pensando y la respuesta del manejador", asy
   assert.deepEqual(await leer(), { tipo: "estado", id: ID, estado: "recibiendo" });
   socket.send(Buffer.from("hola "));
   socket.send(Buffer.from("mundo"));
-  socket.send(JSON.stringify({ tipo: "fin", id: ID }));
+  fin(socket, ID, 2300);
+  assert.deepEqual(await leer(), { tipo: "estado", id: ID, estado: "transcribiendo" });
+  assert.deepEqual(await leer(), { tipo: "transcripcion", id: ID, texto: "dicho hola mundo" });
   assert.deepEqual(await leer(), { tipo: "estado", id: ID, estado: "pensando" });
-  assert.deepEqual(await leer(), { tipo: "respuesta", id: ID, texto: "recibido 10" });
-  assert.equal(turnos[0]?.audio.toString(), "hola mundo");
-  assert.equal(turnos[0]?.proyecto, null);
-  assert.equal(turnos[0]?.formato, "audio/webm;codecs=opus");
+  assert.deepEqual(await leer(), { tipo: "respuesta", id: ID, texto: "recibido dicho hola mundo" });
+  assert.deepEqual(audios, [{ audio: "hola mundo", formato: "audio/webm;codecs=opus" }]);
+  assert.deepEqual(reservas, [3]);
+  assert.equal(turnos.length, 1);
+  assert.deepEqual({ ...turnos[0], dispositivo: undefined }, { id: ID, proyecto: null, texto: "dicho hola mundo", origen: "voz", dispositivo: undefined });
+  assert.equal(typeof turnos[0]?.dispositivo, "string");
+  assert.equal(usos.length, 1);
+  assert.deepEqual({ ...usos[0], ms: 0 }, { evento: "transcrita", motivo: null, dispositivo: turnos[0]?.dispositivo, segundos: 3, ms: 0, hoy: 3 });
 });
 
-test("con el manejador provisional responde en texto", async () => {
+test("con el manejador provisional, un turno escrito se anota sin repetir el texto", async () => {
   turnos = [];
   abiertos = [];
   entorno = await prepararEntorno();
@@ -141,12 +187,180 @@ test("con el manejador provisional responde en texto", async () => {
   url = `ws://127.0.0.1:${(entorno.aplicacion.server.address() as AddressInfo).port}/ws`;
   const socket = await abrir();
   const leer = lector(socket);
+  escribir(socket, { texto: "apunta <b>esto</b>" });
+  assert.deepEqual(await leer(), { tipo: "estado", id: ID, estado: "pensando" });
+  assert.deepEqual(await leer(), { tipo: "respuesta", id: ID, texto: "Anotado para «Inbox». El asistente responderá en F2.6." });
+});
+
+test("sin transcriptor, un turno de voz responde sin-transcriptor y el servidor sigue con texto", async () => {
+  await preparar({ transcriptor: null });
+  const socket = await abrir();
+  const leer = lector(socket);
   inicio(socket);
   await leer();
-  socket.send(JSON.stringify({ tipo: "fin", id: ID }));
+  socket.send(Buffer.from("audio"));
+  fin(socket);
+  assert.deepEqual(await leer(), { tipo: "error", id: ID, codigo: "sin-transcriptor", mensaje: "La transcripción de voz no está activada. Escríbelo, por favor." });
+  assert.equal(usos[0]?.motivo, "sin-transcriptor");
+  escribir(socket, { id: OTRO });
+  assert.equal((await leer()).estado, "pensando");
+  assert.deepEqual(await leer(), { tipo: "respuesta", id: OTRO, texto: "recibido hola" });
+});
+
+test("menos de medio segundo de audio es sin-voz y no gasta cupo", async () => {
+  await preparar();
+  const socket = await abrir();
+  const leer = lector(socket);
+  inicio(socket);
   await leer();
-  const respuesta = await leer();
-  assert.match(String(respuesta.texto), /^He recibido \d+,\d s de audio para «Inbox»\. La transcripción llega en F2\.3\.$/);
+  socket.send(Buffer.from("audio"));
+  fin(socket, ID, 499);
+  assert.equal((await leer()).codigo, "sin-voz");
+  assert.deepEqual(reservas, []);
+  assert.deepEqual(audios, []);
+  assert.equal(usos[0]?.motivo, "sin-voz");
+});
+
+test("una transcripción vacía es sin-voz y no llega al manejador", async () => {
+  await preparar({ transcriptor: { transcribir: async () => "" } });
+  const socket = await abrir();
+  const leer = lector(socket);
+  inicio(socket);
+  await leer();
+  socket.send(Buffer.from("audio"));
+  fin(socket);
+  assert.equal((await leer()).estado, "transcribiendo");
+  assert.equal((await leer()).codigo, "sin-voz");
+  assert.deepEqual(turnos, []);
+  assert.deepEqual(reservas, [1]);
+});
+
+test("con el cupo agotado responde tope-diario sin llamar al transcriptor", async () => {
+  await preparar({ reserva: "tope-diario" });
+  const socket = await abrir();
+  const leer = lector(socket);
+  inicio(socket);
+  await leer();
+  socket.send(Buffer.from("audio"));
+  fin(socket);
+  assert.deepEqual(await leer(), { tipo: "error", id: ID, codigo: "tope-diario", mensaje: "Hoy ya he transcrito todos los minutos permitidos. Escríbelo, por favor." });
+  assert.deepEqual(audios, []);
+  assert.equal(usos[0]?.motivo, "tope-diario");
+});
+
+for (const [fallo, codigo] of [
+  ["sin-creditos", "sin-creditos"],
+  ["limitada", "transcripcion-fallida"],
+  ["no-disponible", "transcripcion-fallida"],
+  ["tiempo", "transcripcion-fallida"],
+  ["respuesta", "transcripcion-fallida"],
+] as const) {
+  test(`un fallo ${fallo} del transcriptor es ${codigo}, queda registrado y se puede seguir escribiendo`, async () => {
+    await preparar({
+      transcriptor: {
+        transcribir: async () => {
+          throw new ErrorDeTranscripcion(fallo);
+        },
+      },
+    });
+    const socket = await abrir();
+    const leer = lector(socket);
+    inicio(socket);
+    await leer();
+    socket.send(Buffer.from("audio"));
+    fin(socket);
+    assert.equal((await leer()).estado, "transcribiendo");
+    assert.equal((await leer()).codigo, codigo);
+    assert.deepEqual(turnos, []);
+    assert.equal(usos[0]?.evento, "rechazada");
+    assert.equal(usos[0]?.motivo, fallo);
+    escribir(socket, { id: OTRO });
+    assert.equal((await leer()).estado, "pensando");
+  });
+}
+
+test("el registro de voz nunca lleva el texto dicho", async () => {
+  await preparar({ transcriptor: { transcribir: async () => "mi clave es zqxw" } });
+  const socket = await abrir();
+  const leer = lector(socket);
+  inicio(socket);
+  await leer();
+  socket.send(Buffer.from("audio"));
+  fin(socket);
+  await leer();
+  await leer();
+  await leer();
+  await leer();
+  assert.equal(JSON.stringify(usos).includes("zqxw"), false);
+  assert.equal(entorno.salida.join("").includes("zqxw"), false);
+});
+
+test("un turno escrito comprueba el proyecto, el turno abierto y los turnos por minuto", async () => {
+  await preparar({ limites: { turnosPorMinuto: 2 } });
+  const socket = await abrir();
+  const leer = lector(socket);
+  escribir(socket, { proyecto: "noexiste" });
+  assert.equal((await leer()).codigo, "proyecto-desconocido");
+  inicio(socket, { id: OTRO });
+  await leer();
+  escribir(socket);
+  assert.equal((await leer()).codigo, "turno-abierto");
+  socket.send(JSON.stringify({ tipo: "cancelar", id: OTRO }));
+  escribir(socket, { proyecto: "agua" });
+  assert.equal((await leer()).codigo, "demasiados-turnos");
+  assert.deepEqual(turnos, []);
+});
+
+test("un turno escrito llega al manejador con su proyecto y origen texto", async () => {
+  await preparar();
+  const socket = await abrir();
+  const leer = lector(socket);
+  escribir(socket, { proyecto: "agua", texto: "línea uno\nlínea dos" });
+  assert.deepEqual(await leer(), { tipo: "estado", id: ID, estado: "pensando" });
+  assert.deepEqual(await leer(), { tipo: "respuesta", id: ID, texto: "recibido línea uno\nlínea dos" });
+  assert.equal(turnos[0]?.origen, "texto");
+  assert.equal(turnos[0]?.proyecto, "agua");
+  assert.deepEqual(reservas, []);
+  assert.deepEqual(usos, []);
+});
+
+test("mientras transcribe no admite otro turno, y cerrar el socket cancela la transcripción", async () => {
+  let cancelada = false;
+  await preparar({
+    transcriptor: {
+      transcribir: (_audio, _formato, señal) =>
+        new Promise(() => {
+          señal.addEventListener("abort", () => {
+            cancelada = true;
+          });
+        }),
+    },
+  });
+  const socket = await abrir();
+  const leer = lector(socket);
+  inicio(socket);
+  await leer();
+  socket.send(Buffer.from("audio"));
+  fin(socket);
+  assert.equal((await leer()).estado, "transcribiendo");
+  escribir(socket, { id: OTRO });
+  assert.equal((await leer()).codigo, "turno-abierto");
+  socket.close();
+  await once(socket, "close");
+  await new Promise((resolver) => setTimeout(resolver, 50));
+  assert.equal(cancelada, true);
+});
+
+test("el plazo de pensar cubre también la transcripción", async () => {
+  await preparar({ limites: { pensarMs: 100 }, transcriptor: { transcribir: () => new Promise(() => undefined) } });
+  const socket = await abrir();
+  const leer = lector(socket);
+  inicio(socket);
+  await leer();
+  socket.send(Buffer.from("audio"));
+  fin(socket);
+  await leer();
+  assert.equal((await leer()).codigo, "sin-respuesta");
 });
 
 test("un proyecto de la lista vale y uno que no está, no", async () => {
@@ -157,7 +371,10 @@ test("un proyecto de la lista vale y uno que no está, no", async () => {
   assert.deepEqual(await leer(), { tipo: "error", id: ID, codigo: "proyecto-desconocido", mensaje: "Ese proyecto ya no existe. Elige otro." });
   inicio(socket, { proyecto: "agua" });
   assert.equal((await leer()).estado, "recibiendo");
-  socket.send(JSON.stringify({ tipo: "fin", id: ID }));
+  socket.send(Buffer.from("x"));
+  fin(socket);
+  await leer();
+  await leer();
   await leer();
   await leer();
   assert.equal(turnos[0]?.proyecto, "agua");
@@ -203,7 +420,10 @@ test("mientras piensa no admite otro turno", async () => {
   const leer = lector(socket);
   inicio(socket);
   await leer();
-  socket.send(JSON.stringify({ tipo: "fin", id: ID }));
+  socket.send(Buffer.from("x"));
+  fin(socket);
+  await leer();
+  await leer();
   await leer();
   inicio(socket, { id: OTRO });
   assert.equal((await leer()).codigo, "turno-abierto");
@@ -219,9 +439,7 @@ test("si el manejador falla, error interno sin detalles", async () => {
   });
   const socket = await abrir();
   const leer = lector(socket);
-  inicio(socket);
-  await leer();
-  socket.send(JSON.stringify({ tipo: "fin", id: ID }));
+  escribir(socket);
   await leer();
   const error = await leer();
   assert.equal(error.codigo, "interno");
@@ -398,9 +616,7 @@ test("si el manejador tarda demasiado, error y se puede seguir", async () => {
   });
   const socket = await abrir();
   const leer = lector(socket);
-  inicio(socket);
-  await leer();
-  socket.send(JSON.stringify({ tipo: "fin", id: ID }));
+  escribir(socket);
   await leer();
   assert.deepEqual(await leer(), { tipo: "error", id: ID, codigo: "sin-respuesta", mensaje: "El asistente ha tardado demasiado en responder." });
   assert.equal(cancelado, true);
@@ -420,9 +636,7 @@ test("al cerrarse el socket se cancela el manejador en marcha", async () => {
   });
   const socket = await abrir();
   const leer = lector(socket);
-  inicio(socket);
-  await leer();
-  socket.send(JSON.stringify({ tipo: "fin", id: ID }));
+  escribir(socket);
   await leer();
   socket.close();
   await once(socket, "close");
