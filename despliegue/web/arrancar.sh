@@ -48,7 +48,7 @@ for variable in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY GH_TOKEN SECRETO_AGENT
   unset "$variable"
 done
 
-for variable in TS_AUTHKEY TS_HOSTNAME EMPAREJAMIENTO_LIBRE_HASTA; do
+for variable in TS_AUTHKEY TS_HOSTNAME EMPAREJAMIENTO_LIBRE_HASTA CLAVE_ELEVENLABS_STT MINUTOS_STT_DIARIOS; do
   eval "valor=\${$variable:-}"
   [ -n "$valor" ] || unset "$variable"
 done
@@ -137,6 +137,28 @@ if [ -n "${EMPAREJAMIENTO_LIBRE_HASTA:-}" ]; then
       fallar "EMPAREJAMIENTO_LIBRE_HASTA debe ser una fecha ISO con zona horaria, como 2026-12-06T12:30:00Z"
       ;;
   esac
+fi
+
+if [ -n "${CLAVE_ELEVENLABS_STT:-}" ]; then
+  case "$CLAVE_ELEVENLABS_STT" in
+    *[!A-Za-z0-9_-]*)
+      fallar "CLAVE_ELEVENLABS_STT solo puede tener A-Z, a-z, 0-9, _ o -; vuelve a copiarla sin espacios ni comillas"
+      ;;
+  esac
+  if [ "${#CLAVE_ELEVENLABS_STT}" -lt 20 ] || [ "${#CLAVE_ELEVENLABS_STT}" -gt 200 ]; then
+    fallar "CLAVE_ELEVENLABS_STT debe tener de 20 a 200 caracteres; vuelve a copiarla"
+  fi
+fi
+
+if [ -n "${MINUTOS_STT_DIARIOS:-}" ]; then
+  case "$MINUTOS_STT_DIARIOS" in
+    0*|*[!0-9]*)
+      fallar "MINUTOS_STT_DIARIOS debe ser un número entero de 1 a 120"
+      ;;
+  esac
+  if [ "${#MINUTOS_STT_DIARIOS}" -gt 3 ] || [ "$MINUTOS_STT_DIARIOS" -gt 120 ]; then
+    fallar "MINUTOS_STT_DIARIOS debe ser un número entero de 1 a 120"
+  fi
 fi
 
 for carpeta in /datos/web /datos/tailscale /run/web; do

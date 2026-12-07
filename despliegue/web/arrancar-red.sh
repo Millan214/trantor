@@ -20,12 +20,12 @@ fallar() {
 }
 
 ts() {
-  env -u CLAVE_PRIVADA_WEB -u USUARIO_TAILSCALE -u URL_AGENTE -u EMPAREJAMIENTO_LIBRE_HASTA \
+  env -u CLAVE_PRIVADA_WEB -u CLAVE_ELEVENLABS_STT -u USUARIO_TAILSCALE -u URL_AGENTE -u EMPAREJAMIENTO_LIBRE_HASTA \
     timeout 60 tailscale --socket="$control" "$@"
 }
 
 leer_json() {
-  env -u CLAVE_PRIVADA_WEB node -e '
+  env -u CLAVE_PRIVADA_WEB -u CLAVE_ELEVENLABS_STT node -e '
 let texto = "";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (trozo) => { texto += trozo; });
@@ -73,7 +73,7 @@ esperar_estado() {
   done
 }
 
-env -u CLAVE_PRIVADA_WEB -u USUARIO_TAILSCALE -u URL_AGENTE -u EMPAREJAMIENTO_LIBRE_HASTA TS_DEBUG_MTU=1200 \
+env -u CLAVE_PRIVADA_WEB -u CLAVE_ELEVENLABS_STT -u USUARIO_TAILSCALE -u URL_AGENTE -u EMPAREJAMIENTO_LIBRE_HASTA TS_DEBUG_MTU=1200 \
   tailscaled --tun=userspace-networking --statedir="$estado" --state="$estado/tailscaled.state" --socket="$control" --no-logs-no-support &
 red=$!
 
