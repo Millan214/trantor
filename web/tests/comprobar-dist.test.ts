@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { problemasDeHtml } from "../herramientas/comprobar-dist.ts";
+import { problemasDeHtml, problemasDeJs } from "../herramientas/comprobar-dist.ts";
 
 describe("problemasDeHtml", () => {
   it("acepta scripts y hojas de estilo externos", () => {
@@ -18,5 +18,16 @@ describe("problemasDeHtml", () => {
 
   it("señala URLs javascript:", () => {
     expect(problemasDeHtml('<a href="javascript:void 0">a</a>')).toEqual(["URL javascript:"]);
+  });
+});
+
+describe("problemasDeJs", () => {
+  it("acepta JavaScript sin evaluación dinámica", () => {
+    expect(problemasDeJs("const a = 1; navigator.serviceWorker.register('/sw.js');")).toEqual([]);
+  });
+
+  it("señala eval y new Function, que la CSP bloquearía", () => {
+    expect(problemasDeJs("eval('1')")).toEqual(["eval"]);
+    expect(problemasDeJs("const f = new Function('return 1')")).toEqual(["new Function"]);
   });
 });

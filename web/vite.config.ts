@@ -1,12 +1,12 @@
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv, searchForWorkspaceRoot } from "vite";
 import type { ProxyOptions } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
-const PROTOCOLO = fileURLToPath(new URL("../servidor/web/src/protocolo.ts", import.meta.url));
 const SERVIDOR_LOCAL = "http://127.0.0.1:8080";
 const CABECERA_IDENTIDAD = "tailscale-user-login";
+const SOLO_ESTE_EQUIPO = "127.0.0.1";
 
 function proxyDeDesarrollo(usuario: string): Record<string, ProxyOptions> {
   return {
@@ -26,10 +26,12 @@ function proxyDeDesarrollo(usuario: string): Record<string, ProxyOptions> {
   };
 }
 
-export default defineConfig(({ command, mode }) => {
-  const entorno = loadEnv(mode, process.cwd(), "");
-  const usuario = entorno.USUARIO_TAILSCALE ?? "";
-  if (command === "serve" && usuario === "") {
+export default defineConfig(({ command, mode, isPreview }) => {
+  const raiz = process.cwd();
+  const protocolo = resolve(raiz, "../servidor/web/src/protocolo.ts");
+  const desarrollo = command === "serve" && mode === "development" && isPreview !== true;
+  const usuario = desarrollo ? (loadEnv(mode, raiz, "").USUARIO_TAILSCALE ?? "") : "";
+  if (desarrollo && usuario === "") {
     throw new Error("Falta USUARIO_TAILSCALE: el proxy de desarrollo la pone en la cabecera Tailscale-User-Login");
   }
   return {
@@ -63,8 +65,11 @@ export default defineConfig(({ command, mode }) => {
     ],
     build: { assetsInlineLimit: 0, sourcemap: false },
     server: {
-      fs: { allow: [searchForWorkspaceRoot(process.cwd()), PROTOCOLO] },
-      ...(command === "serve" ? { proxy: proxyDeDesarrollo(usuario) } : {}),
+      host: SOLO_ESTE_EQUIPO,
+      strictPort: true,
+      fs: { allow: [searchForWorkspaceRoot(raiz), protocolo] },
+      ...(desarrollo ? { proxy: proxyDeDesarrollo(usuario) } : {}),
     },
+    preview: { host: SOLO_ESTE_EQUIPO, strictPort: true, proxy: {} },
   };
 });

@@ -9,13 +9,13 @@ describe("api", () => {
     expect(llamadas[0]?.credenciales).toBe("same-origin");
   });
 
-  it("convierte un 401 en un error de sesión con el mensaje del servidor", async () => {
-    simularRed({ "GET /api/sesion": { estado: 401, cuerpo: { error: "sesion-caducada", mensaje: "La sesión ha caducado." } } });
+  it("convierte un 401 en un error de sesión con el mensaje propio", async () => {
+    simularRed({ "GET /api/sesion": { estado: 401, cuerpo: { error: "sesion-caducada", mensaje: "Otro texto" } } });
     const error = await api.sesion().catch((fallo: unknown) => fallo);
     expect(error).toBeInstanceOf(ErrorDeApi);
     expect(esSinSesion(error)).toBe(true);
     expect((error as ErrorDeApi).codigo).toBe("sesion-caducada");
-    expect((error as ErrorDeApi).message).toBe("La sesión ha caducado.");
+    expect((error as ErrorDeApi).message).toBe("La sesión de este dispositivo ha caducado. Vuelve a emparejarlo.");
   });
 
   it("da un mensaje propio si no hay red", async () => {
@@ -90,5 +90,18 @@ describe("api", () => {
   it("lee los proyectos y descarta lo que no es texto", async () => {
     simularRed({ "GET /api/proyectos": { estado: 200, cuerpo: { proyectos: ["Casa", 3, "Trabajo"], truncada: false, disponible: true } } });
     expect(await api.proyectos()).toEqual({ proyectos: ["Casa", "Trabajo"], truncada: false, disponible: true });
+  });
+});
+
+describe("mensajes de error", () => {
+  it("no muestra el texto del servidor: usa el propio del código o del estado", async () => {
+    simularRed({
+      "GET /api/sesion": [
+        { estado: 403, cuerpo: { error: "codigo-incorrecto", mensaje: "Texto inventado" } },
+        { estado: 418, cuerpo: { error: "otro-codigo", mensaje: "Texto inventado" } },
+      ],
+    });
+    expect(((await api.sesion().catch((fallo: unknown) => fallo)) as ErrorDeApi).message).toBe("El código no coincide.");
+    expect(((await api.sesion().catch((fallo: unknown) => fallo)) as ErrorDeApi).message).toBe("Algo ha fallado en el servidor.");
   });
 });

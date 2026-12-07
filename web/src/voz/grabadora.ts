@@ -100,14 +100,22 @@ export async function abrirMicrofono(entorno: EntornoDeGrabacion = entornoDelNav
     liberar();
     oyentesActuales?.alTerminar(motivo);
   };
-  const detener = (porque: MotivoDeFin): void => {
-    if (terminado) return;
-    motivo = porque;
-    if (grabador !== null && grabador.state !== "inactive") {
-      grabador.stop();
+  const pararGrabador = (): void => {
+    try {
+      if (grabador !== null && grabador.state !== "inactive") {
+        grabador.stop();
+        return;
+      }
+    } catch {
+      terminar();
       return;
     }
     terminar();
+  };
+  const detener = (porque: MotivoDeFin): void => {
+    if (terminado) return;
+    motivo = porque;
+    pararGrabador();
   };
 
   return {
@@ -129,11 +137,16 @@ export async function abrirMicrofono(entorno: EntornoDeGrabacion = entornoDelNav
       grabador.onstop = terminar;
       grabador.onerror = () => {
         motivo = "fallo";
-        if (grabador !== null && grabador.state !== "inactive") grabador.stop();
+        pararGrabador();
         terminar();
       };
       limite = setTimeout(() => detener("limite"), DURACION_MAXIMA_MS);
-      grabador.start(TROZO_MS);
+      try {
+        grabador.start(TROZO_MS);
+      } catch {
+        motivo = "fallo";
+        terminar();
+      }
     },
     parar() {
       if (grabador === null) {

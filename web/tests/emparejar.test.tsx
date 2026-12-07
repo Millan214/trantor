@@ -78,13 +78,12 @@ describe("Emparejar", () => {
     expect(screen.getByLabelText("Nombre de este dispositivo")).toBeTruthy();
   });
 
-  it("enseña los errores del servidor como texto", async () => {
-    simularRed({ "POST /api/emparejar": { estado: 429, cuerpo: { error: "solicitudes-llenas", mensaje: "<b>Hay demasiadas</b>" } } });
+  it("enseña el mensaje propio del código de error, no el texto del servidor", async () => {
+    simularRed({ "POST /api/emparejar": { estado: 429, cuerpo: { error: "solicitudes-llenas", mensaje: "<b>Texto del servidor</b>" } } });
     render(<Emparejar alEmparejar={vi.fn()} />);
     escribirNombre("Portátil");
     const alerta = await screen.findByRole("alert");
-    expect(alerta.textContent).toBe("<b>Hay demasiadas</b>");
-    expect(alerta.querySelector("b")).toBeNull();
+    expect(alerta.textContent).toBe("Hay demasiadas solicitudes pendientes. Espera unos minutos.");
   });
 
   it("si ya estaba emparejado, recupera la sesión", async () => {

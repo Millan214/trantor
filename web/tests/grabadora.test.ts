@@ -151,4 +151,18 @@ describe("abrirMicrofono", () => {
     await expect(abrirMicrofono({ pedirMicrofono: null, Grabador: null })).rejects.toBeInstanceOf(ErrorDeMicrofono);
     await expect(abrirMicrofono({ pedirMicrofono: null, Grabador: null })).rejects.toMatchObject({ motivo: "no-soportado" });
   });
+
+  it("libera las pistas aunque stop falle", async () => {
+    const stream = new StreamFalso();
+    const microfono = await abrirMicrofono(entorno(stream));
+    const alTerminar = vi.fn();
+    microfono.grabar({ alTrozo: vi.fn(), alTerminar });
+    const grabador = GrabadorFalso.ultimo as GrabadorFalso;
+    grabador.stop = () => {
+      throw new DOMException("mal", "InvalidStateError");
+    };
+    microfono.parar();
+    expect(stream.pistas.every((pista) => pista.detenida)).toBe(true);
+    expect(alTerminar).toHaveBeenCalledWith("parada");
+  });
 });

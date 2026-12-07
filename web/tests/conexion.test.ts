@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ErrorDeConexion, analizarMensajeServidor, crearConexion, urlDelSocket } from "../src/voz/conexion";
+import { ErrorDeConexion, TIEMPO_DE_APERTURA_MS, analizarMensajeServidor, crearConexion, urlDelSocket } from "../src/voz/conexion";
 
 const TURNO = "11111111-1111-4111-8111-111111111111";
 
@@ -149,5 +149,22 @@ describe("crearConexion", () => {
     socket.cerrarse(1000);
     expect(socket.cerradoCon).toBe(1000);
     expect(oyentes.alCerrar).not.toHaveBeenCalled();
+  });
+});
+
+describe("tiempo máximo de apertura", () => {
+  it("abandona la apertura a los 10 s", async () => {
+    vi.useFakeTimers();
+    try {
+      const { conexion } = conectar();
+      const promesa = conexion.abrir();
+      const resultado = promesa.catch((error: unknown) => error);
+      vi.advanceTimersByTime(TIEMPO_DE_APERTURA_MS);
+      expect(TIEMPO_DE_APERTURA_MS).toBe(10_000);
+      expect(await resultado).toBeInstanceOf(ErrorDeConexion);
+      expect(SocketFalso.ultimo?.cerradoCon).toBe(1000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

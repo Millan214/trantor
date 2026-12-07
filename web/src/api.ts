@@ -41,12 +41,27 @@ export type EstadoDeSolicitud =
 
 export type Decision = "aprobar" | "rechazar";
 
-const MAXIMO_MENSAJE = 200;
-
 const MENSAJES_POR_CODIGO: Readonly<Record<string, string>> = {
   red: "No hay conexión con el servidor.",
-  "demasiadas-peticiones": "Demasiados intentos. Espera un poco.",
   respuesta: "El servidor ha respondido algo que no entiendo.",
+  "peticion-invalida": "La petición no es válida.",
+  sesion: "Este dispositivo no está emparejado.",
+  "sesion-caducada": "La sesión de este dispositivo ha caducado. Vuelve a emparejarlo.",
+  identidad: "Esta web solo es para su dueño.",
+  origen: "La petición no viene de esta web.",
+  "codigo-incorrecto": "El código no coincide.",
+  "no-encontrada": "No existe.",
+  "dispositivo-desconocido": "Ese dispositivo no está emparejado.",
+  "solicitud-desconocida": "Esa solicitud ya no existe.",
+  "ya-emparejado": "Este dispositivo ya está emparejado.",
+  "demasiados-dispositivos": "Hay demasiados dispositivos emparejados. Revoca alguno antes.",
+  "demasiado-grande": "La petición es demasiado grande.",
+  "tipo-de-contenido": "La petición debe ser JSON.",
+  "demasiadas-peticiones": "Demasiados intentos. Espera un poco.",
+  "demasiadas-conexiones": "Hay demasiadas conexiones abiertas desde este dispositivo.",
+  "solicitudes-llenas": "Hay demasiadas solicitudes pendientes. Espera unos minutos.",
+  interno: "Algo ha fallado en el servidor.",
+  agente: "El asistente no responde bien ahora mismo.",
 };
 
 function mensajePorEstado(estado: number): string {
@@ -80,12 +95,9 @@ function objeto(valor: unknown): Record<string, unknown> {
 }
 
 function errorDeRespuesta(estado: number, cuerpo: unknown): ErrorDeApi {
-  const { error, mensaje } = objeto(cuerpo);
+  const { error } = objeto(cuerpo);
   const codigo = typeof error === "string" ? error : "desconocido";
-  const texto =
-    typeof mensaje === "string" && mensaje !== "" && mensaje.length <= MAXIMO_MENSAJE
-      ? mensaje
-      : (MENSAJES_POR_CODIGO[codigo] ?? mensajePorEstado(estado));
+  const texto = Object.hasOwn(MENSAJES_POR_CODIGO, codigo) ? (MENSAJES_POR_CODIGO[codigo] as string) : mensajePorEstado(estado);
   return new ErrorDeApi(estado, codigo, texto);
 }
 

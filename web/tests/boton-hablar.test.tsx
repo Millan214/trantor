@@ -84,14 +84,42 @@ describe("BotonHablar", () => {
     expect(boton().textContent).toBe("Hablar");
   });
 
-  it("si no puede conectar, suelta el micrófono y comprueba la sesión", async () => {
+  it("conecta antes de pedir el micrófono y, si no puede, no lo pide y comprueba la sesión", async () => {
     const voz = vozFalsa();
     voz.conexion.abrir.mockRejectedValue(new Error("sin red"));
     const { comprobarSesion } = montar(voz);
     fireEvent.click(boton());
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe("No hay conexión con el servidor."));
-    expect(voz.microfono.parar).toHaveBeenCalled();
+    expect(voz.dependencias.abrirMicrofono).not.toHaveBeenCalled();
     expect(comprobarSesion).toHaveBeenCalled();
+  });
+
+  it("si se desmonta mientras pide el micrófono, lo suelta y cierra el socket", async () => {
+    const voz = vozFalsa();
+    let conceder: (microfono: typeof voz.microfono) => void = () => undefined;
+    voz.dependencias.abrirMicrofono = vi.fn(() => new Promise<typeof voz.microfono>((resolver) => {
+      conceder = resolver;
+    }));
+    const { vista } = montar(voz);
+    fireEvent.click(boton());
+    await waitFor(() => expect(voz.dependencias.abrirMicrofono).toHaveBeenCalled());
+    vista.unmount();
+    await act(async () => conceder(voz.microfono));
+    expect(voz.microfono.parar).toHaveBeenCalled();
+    expect(voz.conexion.cerrar).toHaveBeenCalled();
+    expect(voz.conexion.enviar).not.toHaveBeenCalled();
+  });
+
+  it("cancela el turno si la página pasa a segundo plano mientras escucha", async () => {
+    const { voz } = await empezar();
+    const visibilidad = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    visibilidad.mockRestore();
+    expect(voz.microfono.parar).toHaveBeenCalled();
+    expect(voz.enviados()).toContainEqual({ tipo: "cancelar", id: TURNO });
+    expect(screen.getByRole("status").textContent).toBe("He parado la grabación porque la app ha pasado a segundo plano.");
   });
 
   it("ante un error del turno para de grabar, cancela y lo enseña", async () => {

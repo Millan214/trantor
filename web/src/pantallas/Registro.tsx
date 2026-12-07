@@ -28,10 +28,15 @@ const DETALLES: Readonly<Record<string, string>> = {
   decision: "a mano",
 };
 
+function propio(tabla: Readonly<Record<string, string>>, clave: string | undefined): string | undefined {
+  return clave !== undefined && Object.hasOwn(tabla, clave) ? tabla[clave] : undefined;
+}
+
 function describir(suceso: Suceso): string {
-  const partes = [EVENTOS[suceso.evento] ?? "Suceso desconocido"];
+  const partes = [propio(EVENTOS, suceso.evento) ?? "Suceso desconocido"];
   if (suceso.nombre !== undefined) partes.push(`«${suceso.nombre}»`);
-  if (suceso.detalle !== undefined) partes.push(DETALLES[suceso.detalle] ?? suceso.detalle);
+  const detalle = propio(DETALLES, suceso.detalle);
+  if (detalle !== undefined) partes.push(detalle);
   if (suceso.suprimidos !== undefined) partes.push(`y ${suceso.suprimidos} más`);
   return partes.join(", ");
 }

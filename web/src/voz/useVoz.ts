@@ -35,6 +35,7 @@ const DEPENDENCIAS: DependenciasDeVoz = {
 
 const SIN_CONEXION = "No hay conexión con el servidor.";
 const GRABACION_FALLIDA = "La grabación ha fallado.";
+const SEGUNDO_PLANO = "He parado la grabación porque la app ha pasado a segundo plano.";
 
 export function useVoz(opciones: OpcionesDeVoz): Voz {
   const [estado, despachar] = useReducer(transicion, ESTADO_INICIAL);
@@ -137,24 +138,33 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
 
   const empezar = useCallback(async (): Promise<void> => {
     despachar({ tipo: "pulsar" });
-    let abierto: Microfono;
-    try {
-      abierto = await dependencias.abrirMicrofono();
-    } catch (error) {
-      despachar({ tipo: "fallo", mensaje: error instanceof ErrorDeMicrofono ? error.message : MENSAJES_DE_MICROFONO.otro });
-      return;
-    }
     let socket: Conexion;
     try {
       socket = await asegurarConexion();
     } catch {
-      abierto.parar();
+      if (!montado.current) return;
       despachar({ tipo: "fallo", mensaje: SIN_CONEXION });
       void ultimas.current.comprobarSesion();
       return;
     }
     if (!montado.current) {
+      socket.cerrar();
+      return;
+    }
+    let abierto: Microfono;
+    try {
+      abierto = await dependencias.abrirMicrofono();
+    } catch (error) {
+      if (!montado.current) {
+        socket.cerrar();
+        return;
+      }
+      despachar({ tipo: "fallo", mensaje: error instanceof ErrorDeMicrofono ? error.message : MENSAJES_DE_MICROFONO.otro });
+      return;
+    }
+    if (!montado.current) {
       abierto.parar();
+      socket.cerrar();
       return;
     }
     const id = dependencias.nuevoId();
@@ -174,6 +184,16 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
       alTerminar: (motivo) => terminarTurno(id, motivo),
     });
   }, [dependencias, asegurarConexion, terminarTurno]);
+
+  useEffect(() => {
+    const alCambiarVisibilidad = (): void => {
+      if (document.visibilityState !== "hidden" || turno.current === null) return;
+      cancelar();
+      despachar({ tipo: "fallo", mensaje: SEGUNDO_PLANO });
+    };
+    document.addEventListener("visibilitychange", alCambiarVisibilidad);
+    return () => document.removeEventListener("visibilitychange", alCambiarVisibilidad);
+  }, [cancelar]);
 
   const pulsar = useCallback((): void => {
     const fase = actual.current.fase;

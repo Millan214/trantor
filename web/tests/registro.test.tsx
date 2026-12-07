@@ -12,7 +12,7 @@ describe("Registro", () => {
           registro: [
             { fecha: "2026-12-06T10:05:00.000Z", evento: "revocado", nombre: "<b>Móvil</b>", detalle: "propio" },
             { fecha: "2026-12-06T10:00:00.000Z", evento: "identidad-rechazada", suprimidos: 4 },
-            { fecha: "2026-12-06T09:00:00.000Z", evento: "otra-cosa" },
+            { fecha: "2026-12-06T09:00:00.000Z", evento: "otra-cosa", detalle: "raro" },
           ],
         },
       },
@@ -27,6 +27,7 @@ describe("Registro", () => {
     expect(elementos[1]?.textContent).toContain("Identidad rechazada");
     expect(elementos[1]?.textContent).toContain("y 4 más");
     expect(elementos[2]?.textContent).toContain("Suceso desconocido");
+    expect(elementos[2]?.textContent).not.toContain("raro");
   });
 
   it("dice si no hay sucesos", async () => {

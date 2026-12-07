@@ -30,6 +30,7 @@ export class ErrorDeConexion extends Error {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAXIMO_MENSAJE = 64 * 1024;
 const ABIERTO = 1;
+export const TIEMPO_DE_APERTURA_MS = 10_000;
 
 export function urlDelSocket(ubicacion: Pick<Location, "protocol" | "host">): string {
   return `${ubicacion.protocol === "https:" ? "wss:" : "ws:"}//${ubicacion.host}/ws`;
@@ -75,7 +76,14 @@ export function crearConexion(oyentes: OyentesDeConexion, opciones: OpcionesDeCo
     socket = nuevo;
     apertura = new Promise<void>((resolver, rechazar) => {
       let abriose = false;
+      const plazo = setTimeout(() => {
+        if (socket === nuevo) socket = null;
+        apertura = null;
+        nuevo.close(1000);
+        rechazar(new ErrorDeConexion());
+      }, TIEMPO_DE_APERTURA_MS);
       nuevo.onopen = () => {
+        clearTimeout(plazo);
         abriose = true;
         apertura = null;
         resolver();
@@ -87,6 +95,7 @@ export function crearConexion(oyentes: OyentesDeConexion, opciones: OpcionesDeCo
         if (mensaje !== null) oyentes.alMensaje(mensaje);
       };
       nuevo.onclose = (evento: CloseEvent) => {
+        clearTimeout(plazo);
         const propio = socket === nuevo;
         if (propio) socket = null;
         if (!abriose) {
