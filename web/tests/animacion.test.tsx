@@ -30,7 +30,7 @@ describe("animación del botón", () => {
     expect(anillos.every((anillo) => anillo.getAttribute("aria-hidden") === "true")).toBe(true);
     expect(aura?.hasAttribute("aria-hidden")).toBe(false);
     expect(aura?.getAttribute("data-fase")).toBe("reposo");
-    expect(screen.getByRole("button").closest(".aura")).toBe(aura);
+    expect(screen.getByRole("button", { name: "Hablar" }).closest(".aura")).toBe(aura);
   });
 
   it("anima la escucha y la espera solo con CSS del archivo", () => {

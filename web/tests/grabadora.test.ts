@@ -29,7 +29,7 @@ class GrabadorFalso {
   onerror: (() => void) | null = null;
   constructor(
     readonly stream: StreamFalso,
-    readonly opciones: { mimeType: string },
+    readonly opciones: { mimeType: string; audioBitsPerSecond: number },
   ) {
     GrabadorFalso.ultimo = this;
   }
@@ -79,7 +79,7 @@ describe("abrirMicrofono", () => {
     expect(microfono.stream).toBe(stream);
     const trozos: Blob[] = [];
     microfono.grabar({ alTrozo: (trozo) => trozos.push(trozo), alTerminar: vi.fn() });
-    expect(GrabadorFalso.ultimo?.opciones).toEqual({ mimeType: "audio/webm;codecs=opus" });
+    expect(GrabadorFalso.ultimo?.opciones).toEqual({ mimeType: "audio/webm;codecs=opus", audioBitsPerSecond: 16_000 });
     expect(GrabadorFalso.ultimo?.trozo).toBe(TROZO_MS);
     expect(TROZO_MS).toBe(500);
     GrabadorFalso.ultimo?.ondataavailable?.({ data: new Blob(["a"]) });

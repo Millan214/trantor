@@ -48,7 +48,7 @@ export function analizarMensajeServidor(datos: unknown): MensajeServidor | null 
   const { tipo, id, estado, texto, codigo } = valor as Record<string, unknown>;
   const idValido = typeof id === "string" && UUID.test(id);
   if (tipo === "estado" && idValido && ESTADOS.includes(estado as Estado)) return { tipo, id, estado: estado as Estado };
-  if (tipo === "respuesta" && idValido && typeof texto === "string") return { tipo, id, texto };
+  if ((tipo === "respuesta" || tipo === "transcripcion") && idValido && typeof texto === "string") return { tipo, id, texto };
   if (tipo === "error" && (idValido || id === null) && CODIGOS_DE_ERROR.includes(codigo as CodigoDeErrorDeTurno)) {
     const conocido = codigo as CodigoDeErrorDeTurno;
     return { tipo, id: id as string | null, codigo: conocido, mensaje: MENSAJES_DE_ERROR[conocido] };
