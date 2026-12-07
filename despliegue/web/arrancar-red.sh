@@ -8,8 +8,7 @@ control=/run/web/tailscaled.sock
 clave=/run/web/clave-tailscale
 nombre="${TS_HOSTNAME:-web}"
 etiqueta=tag:giskard-web
-SOCKET_WEB=/run/web/web.sock
-export SOCKET_WEB
+destino=http://127.0.0.1:8080
 unset TS_HOSTNAME
 
 trap 'rm -f "$clave"' EXIT
@@ -109,14 +108,14 @@ ORIGEN_WEB="https://$dns"
 export ORIGEN_WEB
 
 ts serve reset || fallar 1 "tailscale serve reset no responde; revisa que HTTPS y Serve estén activos en la tailnet"
-ts serve --bg --https=443 "unix:$SOCKET_WEB" || fallar 1 "tailscale serve no se pudo configurar; revisa que HTTPS y Serve estén activos en la tailnet"
-revision="$(ts serve status --json | leer_json serve "unix:$SOCKET_WEB" "$dns")"
+ts serve --bg --https=443 "$destino" || fallar 1 "tailscale serve no se pudo configurar; revisa que HTTPS y Serve estén activos en la tailnet"
+revision="$(ts serve status --json | leer_json serve "$destino" "$dns")"
 if [ "$revision" != "ok" ]; then
   ts serve reset || true
   if [ "$revision" = "funnel" ]; then
     fallar 1 "tailscale serve tiene Funnel activo; el servicio web nunca se publica fuera de la tailnet. Quita funnel de la política de la etiqueta"
   fi
-  fallar 1 "tailscale serve tiene una configuración inesperada ($revision); solo debe servir HTTPS en el 443 hacia el socket de la web"
+  fallar 1 "tailscale serve tiene una configuración inesperada ($revision); solo debe servir HTTPS en el 443 hacia $destino"
 fi
 
 principal=$$

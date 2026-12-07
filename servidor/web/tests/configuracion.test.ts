@@ -19,24 +19,15 @@ function rechaza(entorno: Record<string, string | undefined>, variable: string, 
   });
 }
 
-test("sin SOCKET_WEB escucha solo en 127.0.0.1:8080 y no hace caso de PORT", () => {
+test("escucha solo en 127.0.0.1:8080 y no hace caso de PORT ni HOST", () => {
   const configuracion = leerConfiguracion({ ...BASE, PORT: "3000", HOST: "0.0.0.0" }, AHORA);
-  assert.deepEqual(configuracion.escucha, { tipo: "tcp", direccion: "127.0.0.1", puerto: 8080 });
+  assert.deepEqual(configuracion.escucha, { direccion: "127.0.0.1", puerto: 8080 });
   assert.equal(configuracion.clavePrivada.asymmetricKeyType, "ed25519");
   assert.equal(configuracion.urlAgente, "http://trantor.railway.internal:8090");
   assert.equal(configuracion.usuarioTailscale, "persona@example.com");
   assert.equal(configuracion.origenWeb, "https://giskard.tailnet-abc.ts.net");
   assert.equal(configuracion.emparejamientoLibreHasta, null);
 });
-
-test("con SOCKET_WEB escucha en ese socket Unix", () => {
-  const configuracion = leerConfiguracion({ ...BASE, SOCKET_WEB: "/run/web/web.sock" }, AHORA);
-  assert.deepEqual(configuracion.escucha, { tipo: "socket", ruta: "/run/web/web.sock" });
-});
-
-for (const ruta of ["web.sock", "/run/../etc/web.sock", "/run/web sock", `/${"a".repeat(120)}`, "/run/web/"]) {
-  test(`rechaza SOCKET_WEB ${JSON.stringify(ruta.slice(0, 20))}`, () => rechaza({ ...BASE, SOCKET_WEB: ruta }, "SOCKET_WEB"));
-}
 
 for (const variable of ["CLAVE_PRIVADA_WEB", "URL_AGENTE", "USUARIO_TAILSCALE", "ORIGEN_WEB"]) {
   test(`sin ${variable} se niega a arrancar`, () => rechaza({ ...BASE, [variable]: "" }, variable));
@@ -146,8 +137,9 @@ for (const variable of [
   });
 }
 
-test("en Railway se niega a escuchar por TCP: exige SOCKET_WEB", () => {
-  rechaza({ ...BASE, RAILWAY_ENVIRONMENT_NAME: "production" }, "SOCKET_WEB");
-  const configuracion = leerConfiguracion({ ...BASE, RAILWAY_ENVIRONMENT_NAME: "production", SOCKET_WEB: "/run/web/web.sock" }, AHORA);
-  assert.equal(configuracion.escucha.tipo, "socket");
-});
+for (const variable of ["RAILWAY_ENVIRONMENT", "RAILWAY_ENVIRONMENT_NAME", "RAILWAY_PROJECT_ID", "RAILWAY_SERVICE_ID"]) {
+  test(`en Railway (${variable}) escucha por TCP solo en 127.0.0.1:8080, aunque haya SOCKET_WEB, PORT o HOST`, () => {
+    const entorno = { ...BASE, [variable]: "production", SOCKET_WEB: "/run/web/web.sock", PORT: "3000", HOST: "::" };
+    assert.deepEqual(leerConfiguracion(entorno, AHORA).escucha, { direccion: "127.0.0.1", puerto: 8080 });
+  });
+}

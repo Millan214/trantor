@@ -72,8 +72,7 @@ try {
 } catch (error) {
   salirConError(`la web no puede escuchar (${(error as NodeJS.ErrnoException).code ?? (error as Error).message})`, 1);
 }
-const donde = configuracion.escucha.tipo === "socket" ? configuracion.escucha.ruta : `${configuracion.escucha.direccion}:${configuracion.escucha.puerto}`;
-process.stdout.write(`web: escuchando en ${donde} con uid ${process.getuid?.() ?? "desconocido"}\n`);
+process.stdout.write(`web: escuchando en ${configuracion.escucha.direccion}:${configuracion.escucha.puerto} con uid ${process.getuid?.() ?? "desconocido"}\n`);
 
 function parar(): void {
   aplicacion.close().then(

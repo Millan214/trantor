@@ -4,7 +4,10 @@ import { ErrorDeClavePrivada, leerClavePrivada } from "./clave-privada.js";
 
 export class ErrorDeConfiguracion extends Error {}
 
-export type Escucha = { tipo: "socket"; ruta: string } | { tipo: "tcp"; direccion: "127.0.0.1"; puerto: number };
+export interface Escucha {
+  direccion: "127.0.0.1";
+  puerto: number;
+}
 
 export interface Configuracion {
   escucha: Escucha;
@@ -15,15 +18,11 @@ export interface Configuracion {
   emparejamientoLibreHasta: number | null;
 }
 
-const DIRECCION = "127.0.0.1";
-const PUERTO = 8080;
+const ESCUCHA: Escucha = { direccion: "127.0.0.1", puerto: 8080 };
 const MAXIMO_LIBRE_MS = 60 * 60_000;
-const MAXIMO_SOCKET = 100;
-const SOCKET = /^(\/[A-Za-z0-9._-]+)+$/;
 const URL_AGENTE = /^http:\/\/(?:[a-z][a-z0-9-]{0,62}\.railway\.internal|127\.0\.0\.1|localhost):([1-9]\d{0,4})$/;
 const ORIGEN = /^(?:https:\/\/[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63})+|http:\/\/(?:localhost|127\.0\.0\.1):[1-9]\d{0,4})$/;
 const FECHA = /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
-const RAILWAY = ["RAILWAY_ENVIRONMENT", "RAILWAY_ENVIRONMENT_NAME", "RAILWAY_PROJECT_ID", "RAILWAY_SERVICE_ID"];
 const PROHIBIDAS = ["SECRETO_AGENTE", "CLAVE_PUBLICA_WEB", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "GH_TOKEN", "TS_AUTHKEY"];
 
 function obligatoria(entorno: Record<string, string | undefined>, variable: string, explicacion: string): string {
@@ -39,23 +38,6 @@ function comprobarProhibidas(entorno: Record<string, string | undefined>): void 
       throw new ErrorDeConfiguracion(`${variable} no puede estar en el servicio web; bórrala de sus variables`);
     }
   }
-}
-
-function enRailway(entorno: Record<string, string | undefined>): boolean {
-  return RAILWAY.some((variable) => (entorno[variable] ?? "") !== "");
-}
-
-function leerEscucha(entorno: Record<string, string | undefined>): Escucha {
-  const ruta = entorno.SOCKET_WEB ?? "";
-  if (ruta === "" && enRailway(entorno)) {
-    throw new ErrorDeConfiguracion("en Railway la web solo escucha en un socket Unix: falta SOCKET_WEB");
-  }
-  if (ruta === "") return { tipo: "tcp", direccion: DIRECCION, puerto: PUERTO };
-  const segmentos = ruta.split("/").slice(1);
-  if (ruta.length > MAXIMO_SOCKET || !SOCKET.test(ruta) || segmentos.some((segmento) => segmento === "." || segmento === "..")) {
-    throw new ErrorDeConfiguracion("SOCKET_WEB debe ser una ruta absoluta de como mucho 100 caracteres, sin espacios, «.» ni «..»");
-  }
-  return { tipo: "socket", ruta };
 }
 
 function leerClave(entorno: Record<string, string | undefined>): KeyObject {
@@ -108,7 +90,7 @@ function leerLibre(entorno: Record<string, string | undefined>, ahora: number): 
 export function leerConfiguracion(entorno: Record<string, string | undefined>, ahora: number): Configuracion {
   comprobarProhibidas(entorno);
   return {
-    escucha: leerEscucha(entorno),
+    escucha: { ...ESCUCHA },
     clavePrivada: leerClave(entorno),
     urlAgente: leerUrlAgente(entorno),
     usuarioTailscale: leerUsuario(entorno),

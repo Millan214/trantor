@@ -44,7 +44,7 @@ case "$*" in
     elif [ -n "${FALSO_FUNNEL:-}" ]; then
       printf '{"TCP":{"443":{"HTTPS":true}},"AllowFunnel":{"web.colmena-prueba.ts.net:443":true}}\n'
     else
-      printf '{"TCP":{"443":{"HTTPS":true}},"Web":{"web.colmena-prueba.ts.net:443":{"Handlers":{"/":{"Proxy":"unix:/run/web/web.sock"}}}}}\n'
+      printf '{"TCP":{"443":{"HTTPS":true}},"Web":{"web.colmena-prueba.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}}}}\n'
     fi
     ;;
   serve\ *) ;;

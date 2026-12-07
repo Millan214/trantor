@@ -217,8 +217,8 @@ if contiene "$entorno_node" "NODE_ENV=production" && ! printf '%s\n' "$entorno_n
 else
   suspender "el entorno de node lleva TS_*: $(printf '%s\n' "$entorno_node" | grep '^TS_' | cut -d= -f1)"
 fi
-if contiene "$entorno_node" "ORIGEN_WEB=https://web.colmena-prueba.ts.net" && contiene "$entorno_node" "SOCKET_WEB=/run/web/web.sock"; then
-  aprobar "ORIGEN_WEB sale del DNSName, en minúsculas y sin el punto final"
+if contiene "$entorno_node" "ORIGEN_WEB=https://web.colmena-prueba.ts.net" && ! printf '%s\n' "$entorno_node" | grep -q '^SOCKET_WEB='; then
+  aprobar "ORIGEN_WEB sale del DNSName, en minúsculas y sin el punto final; sin SOCKET_WEB"
 else
   suspender "ORIGEN_WEB o SOCKET_WEB inesperados: $(printf '%s\n' "$entorno_node" | grep -e '^ORIGEN_WEB=' -e '^SOCKET_WEB=')"
 fi
@@ -239,30 +239,31 @@ else
   suspender "proceso 1 de $usuario_pid1; procesos de root: $de_root"
 fi
 
-escucha="$(docker exec "$CONTENEDOR" sh -c 'cat /proc/net/tcp /proc/net/tcp6 2>/dev/null' | awk '$4 == "0A" { print $2 }')"
-if [ -z "$escucha" ]; then
-  aprobar "no escucha en ningún puerto TCP"
+escucha="$(docker exec "$CONTENEDOR" sh -c 'cat /proc/net/tcp /proc/net/tcp6 2>/dev/null' | awk '$4 == "0A" { print $2 }' | sort -u | tr '\n' ' ')"
+if [ "$escucha" = "0100007F:1F90 " ]; then
+  aprobar "escucha solo en 127.0.0.1:8080 por TCP, nada en 0.0.0.0 ni en ::"
 else
   suspender "puertos TCP escuchando: $escucha"
 fi
 
-socket="$(docker exec "$CONTENEDOR" stat -c '%U %a %F' /run/web/web.sock 2>&1)"
-if [ "$socket" = "web 600 socket" ]; then
-  aprobar "el socket Unix de la web es de web y 0600"
+socket_node="$(docker exec --user web "$CONTENEDOR" sh -c "ls -l /proc/$pid_node/fd 2>/dev/null | sed -n 's/.*socket:\[\([0-9]*\)\]/\1/p'" 2>&1 | sort -u)"
+inodo_8080="$(docker exec "$CONTENEDOR" sh -c 'cat /proc/net/tcp' | awk '$2 == "0100007F:1F90" && $4 == "0A" { print $10 }')"
+if [ -n "$inodo_8080" ] && printf '%s\n' "$socket_node" | grep -qxF "$inodo_8080"; then
+  aprobar "quien escucha en 127.0.0.1:8080 es el node de la web"
 else
-  suspender "socket de la web: $socket"
+  suspender "127.0.0.1:8080 (inodo '$inodo_8080') no es del node de la web: $socket_node"
 fi
 
 respuesta="$(docker exec --user web "$CONTENEDOR" node -e '
-require("node:http").get({ socketPath: "/run/web/web.sock", path: "/" }, (r) => {
+require("node:http").get({ host: "127.0.0.1", port: 8080, path: "/" }, (r) => {
   console.log(r.statusCode + " " + r.headers["content-type"] + " | " + r.headers["content-security-policy"]);
   r.resume();
 }).on("error", (e) => console.log("error " + e.code));
 ' 2>&1)"
 if menciona "$respuesta" "200 text/html" && menciona "$respuesta" "default-src 'self'"; then
-  aprobar "por el socket sirve la PWA con su CSP"
+  aprobar "en 127.0.0.1:8080 sirve la PWA con su CSP"
 else
-  suspender "la PWA por el socket: $respuesta"
+  suspender "la PWA en 127.0.0.1:8080: $respuesta"
 fi
 
 llamadas="$(docker exec "$CONTENEDOR" cat /tmp/tailscale-falso.log 2>&1)"
@@ -277,8 +278,8 @@ else
   suspender "llamada a tailscale up: $llamadas"
 fi
 orden="$(printf '%s\n' "$llamadas" | sed -n 's/^tailscale --socket=[^ ]* \(serve .*\)$/\1/p' | tr '\n' '|')"
-if [ "$orden" = "serve reset|serve --bg --https=443 unix:/run/web/web.sock|serve status --json|" ]; then
-  aprobar "serve reset, serve --bg --https=443 al socket y comprobación del estado, en ese orden"
+if [ "$orden" = "serve reset|serve --bg --https=443 http://127.0.0.1:8080|serve status --json|" ]; then
+  aprobar "serve reset, serve --bg --https=443 a http://127.0.0.1:8080 y comprobación del estado, en ese orden"
 else
   suspender "llamadas a serve: $orden"
 fi
@@ -289,7 +290,7 @@ else
 fi
 
 restos="$(docker exec "$CONTENEDOR" sh -c "ls /run/web; grep -rlF '$CLAVE_TS_FALSA' /datos /run /tmp /home 2>/dev/null; echo fin" 2>&1)"
-if ! contiene "$restos" "clave-tailscale" && [ "$(printf '%s\n' "$restos" | grep -cv -e '^fin$' -e '^tailscaled.sock$' -e '^web.sock$')" -eq 0 ]; then
+if ! contiene "$restos" "clave-tailscale" && [ "$(printf '%s\n' "$restos" | grep -cv -e '^fin$' -e '^tailscaled.sock$')" -eq 0 ]; then
   aprobar "el archivo de la clave se borra y la clave no queda escrita en ningún sitio"
 else
   suspender "restos de la clave: $restos"
@@ -358,12 +359,19 @@ fi
 
 for serve in \
   '{"TCP":{"443":{"TCPForward":"127.0.0.1:22"}}}' \
-  '{"TCP":{"443":{"HTTPS":true,"TerminateTLS":"x"}},"Web":{"a.ts.net:443":{"Handlers":{"/":{"Proxy":"unix:/run/web/web.sock"}}}}}' \
+  '{"TCP":{"443":{"HTTPS":true,"TerminateTLS":"x"}},"Web":{"a.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}}}}' \
   '{"TCP":{"443":{"HTTPS":true}},"Web":{"a.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:22"}}}}}' \
-  '{"TCP":{"443":{"HTTPS":true}},"Web":{"a.ts.net:443":{"Handlers":{"/":{"Proxy":"unix:/run/web/web.sock"},"/x":{"Path":"/etc"}}}}}' \
-  '{"TCP":{"443":{"HTTPS":true}},"Web":{"a.ts.net:443":{"Handlers":{"/":{"Proxy":"unix:/run/web/web.sock"}}}},"Foreground":{"s":{"AllowFunnel":{"a.ts.net:443":true}}}}' \
-  '{"TCP":{"443":{"HTTPS":true}},"Web":{"a.ts.net:443":{"Handlers":{"/":{"Proxy":"unix:/run/web/web.sock"}}}},"Services":{"svc:x":{}}}' \
-  '{"TCP":{"443":{"HTTPS":true},"8443":{"HTTPS":true}},"Web":{"a.ts.net:443":{"Handlers":{"/":{"Proxy":"unix:/run/web/web.sock"}}}}}' \
+  '{"TCP":{"443":{"HTTPS":true}},"Web":{"web.colmena-prueba.ts.net:443":{"Handlers":{"/":{"Proxy":"unix:/run/web/web.sock"}}}}}' \
+  '{"TCP":{"443":{"HTTPS":true}},"Web":{"web.colmena-prueba.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080/"}}}}}' \
+  '{"TCP":{"443":{"HTTPS":true}},"Web":{"web.colmena-prueba.ts.net:443":{"Handlers":{"/":{"Proxy":"http://localhost:8080"}}}}}' \
+  '{"TCP":{"443":{"HTTPS":true}},"Web":{"web.colmena-prueba.ts.net:443":{"Handlers":{"/":{"Proxy":"http://0.0.0.0:8080"}}}}}' \
+  '{"TCP":{"443":{"HTTPS":true}},"Web":{"web.colmena-prueba.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080","AcceptAppCaps":["x"]}}}}}' \
+  '{"TCP":{"443":{"HTTPS":true}},"Web":{"otro.colmena-prueba.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}}}}' \
+  '{"TCP":{"443":{"HTTPS":true},"8080":{"TCPForward":"127.0.0.1:8080"}},"Web":{"web.colmena-prueba.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}}}}' \
+  '{"TCP":{"443":{"HTTPS":true}},"Web":{"a.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"},"/x":{"Path":"/etc"}}}}}' \
+  '{"TCP":{"443":{"HTTPS":true}},"Web":{"a.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}}},"Foreground":{"s":{"AllowFunnel":{"a.ts.net:443":true}}}}' \
+  '{"TCP":{"443":{"HTTPS":true}},"Web":{"a.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}}},"Services":{"svc:x":{}}}' \
+  '{"TCP":{"443":{"HTTPS":true},"8443":{"HTTPS":true}},"Web":{"a.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}}}}' \
   'no es json'; do
   salida="$(timeout 60 docker run --rm -e CLAVE_PRIVADA_WEB -e URL_AGENTE -e USUARIO_TAILSCALE -e FALSO_SERVE="$serve" -v "$VOLUMEN":/datos "$IMAGEN_FALSA" 2>&1)"
   codigo=$?
