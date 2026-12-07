@@ -14,6 +14,7 @@ const REGLAS_HTML: Reglas = [
 const REGLAS_JS: Reglas = [
   [/\beval\s*\(/, "eval"],
   [/\bnew\s+Function\s*\(/, "new Function"],
+  [/[\w$)]\(\s*([`"'])style\1\s*,\s*\{/, "elemento style desde JS"],
 ];
 
 function aplicar(reglas: Reglas, texto: string): string[] {
@@ -45,5 +46,5 @@ if (process.argv[1]?.endsWith("comprobar-dist.ts")) {
   if (html.length === 0) fallos.push(`${carpeta}: no hay ningún HTML`);
   for (const fallo of fallos) process.stderr.write(`comprobar-dist: ${fallo}\n`);
   if (fallos.length > 0) process.exit(1);
-  process.stdout.write(`comprobar-dist: ${html.length} HTML sin scripts ni estilos en línea y ${js.length} JS sin eval ni new Function\n`);
+  process.stdout.write(`comprobar-dist: ${html.length} HTML sin scripts ni estilos en línea y ${js.length} JS sin eval, new Function ni elementos style\n`);
 }

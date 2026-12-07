@@ -39,6 +39,7 @@ export function vozFalsa(opciones: { vozLocal?: boolean } = {}) {
     agregar: vi.fn(),
     terminar: vi.fn(),
     callar: vi.fn(),
+    nivel: vi.fn(() => 0),
   } satisfies Altavoz;
   const vozLocal = {
     disponible: vi.fn(() => disponible),

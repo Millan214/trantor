@@ -14,7 +14,8 @@
   },
   "dependencies": {
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "voice-ring": "0.2.0"
   },
   "devDependencies": {
     "@testing-library/dom": "10.4.2",
