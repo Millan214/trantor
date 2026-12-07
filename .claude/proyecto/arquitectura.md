@@ -44,6 +44,7 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 | Servicio | Construcción | Root Directory | Watch paths | Reinicio | Dominios | Volumen | Variables |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `trantor` (agente) | `RAILWAY_DOCKERFILE_PATH=despliegue/agente/Dockerfile` | vacío (raíz del repositorio) | `/despliegue/agente/**`, `/servidor/agente/**` | On Failure | ninguno, ni proxy TCP | `/datos`, sin copias programadas: el plan Hobby no las permite (2026-12-06) | `CLAUDE_CODE_OAUTH_TOKEN` (o `ANTHROPIC_API_KEY` de respaldo), `GITHUB_TOKEN_LECTURA`, `CLAVE_PUBLICA_WEB` (desde F1.13; antes `SECRETO_AGENTE`, que el arranque ya rechaza) |
+| `web` (F2.2, todavía sin crear) | `RAILWAY_DOCKERFILE_PATH=despliegue/web/Dockerfile` | vacío (raíz del repositorio) | `/despliegue/web/**`, `/servidor/web/**`, `/web/**`, `/servidor/agente/src/firma.ts`, `/servidor/agente/src/proyectos.ts` | On Failure | ninguno, ni proxy TCP: solo `tailscale serve` dentro de la tailnet | `/datos` (`/datos/web` y `/datos/tailscale`) | `TS_AUTHKEY` (solo el primer arranque), `TS_HOSTNAME` (opcional), `CLAVE_PRIVADA_WEB`, `URL_AGENTE`, `USUARIO_TAILSCALE`, `EMPAREJAMIENTO_LIBRE_HASTA` (opcional) |
 - Acceso a GitHub con tokens de grano fino: uno de solo lectura para los repositorios buenos y, cuando haga falta escribir, otro que solo escribe en los repositorios aparte. Sin GitHub Pro.
 - Lo dicho sobre contenedores y volúmenes viene de extractos de búsqueda, sin abrir la documentación completa. Compruébalo antes de basar código en ello.
 
@@ -65,6 +66,44 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 - PWA en React como SPA estática, con Vite y `vite-plugin-pwa`. Sin Next.js.
 - El servidor interno del agente, también en Node. Ver la decisión del 2026-12-06.
 - Acceso por Tailscale, sin nada público: el servicio web corre `tailscaled` en modo userspace y `tailscale serve` le da HTTPS en `*.ts.net`; dentro de la app, un token por dispositivo (RS3). El reloj llega a través del móvil.
+
+## Servicio web
+
+Desde F2.2. El servidor está en `servidor/web/` (Fastify), la PWA en `web/` y la imagen en `despliegue/web/`. Especificación: `docs/specs/2026-12-06-f2-2-pwa.md`. Todavía no está en Railway.
+
+- **Imagen.** `despliegue/web/Dockerfile`, de cuatro etapas sobre `node:22-bookworm-slim` fijada por digest:
+  - la PWA, con `npm ci --ignore-scripts` y `npm run build` (`vite build` y `comprobar-dist`);
+  - el servidor, con `tsc` y `rootDir: ".."`, que compila también `firma.ts` y `proyectos.ts` del agente;
+  - las dependencias de producción, con `npm ci --omit=dev --ignore-scripts`;
+  - la final: `tailscale` y `tailscaled` copiados de `tailscale/tailscale:v1.104.7` fijada por digest, `tini`, `gosu`, el usuario `web` y nada setuid. Sin `USER`, como el agente.
+
+  En la final, todo está en `/opt/web`: `package.json`, `node_modules`, `dist/web/src`, `dist/agente/src` y la PWA en `publico`. Sin fuentes, sin pruebas y sin dependencias de desarrollo. El `.dockerignore` de la raíz es la lista blanca de las dos imágenes.
+- **`arrancar.sh`, como root.**
+  - Se niega a arrancar con `RAILWAY_PUBLIC_DOMAIN`, `RAILWAY_TCP_PROXY_DOMAIN`, `TS_FUNNEL`, `TS_SERVE_CONFIG`, `TS_DEST_IP` o `TS_EXTRA_ARGS`, y con las credenciales de otros servicios: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GITHUB_TOKEN*`, `GH_TOKEN`, `SECRETO_AGENTE` y `CLAVE_PUBLICA_WEB`. Las vacías no cuentan.
+  - Comprueba el formato de `TS_AUTHKEY`, `TS_HOSTNAME`, `CLAVE_PRIVADA_WEB`, `URL_AGENTE`, `USUARIO_TAILSCALE` y `EMPAREJAMIENTO_LIBRE_HASTA` antes de tocar la red. Ningún mensaje enseña un valor. El servidor vuelve a validarlas entero al arrancar.
+  - Deja `/datos/web`, `/datos/tailscale` y `/run/web` a nombre de `web` y en 0700, con `chown -h`. Se niega si alguna es un enlace.
+  - Escribe `TS_AUTHKEY` en `/run/web/clave-tailscale` (0600, fuera del volumen), la quita del entorno y hace `exec gosu web tini -g -- arrancar-red`.
+- **`arrancar-red.sh`, como `web`.**
+  - Lanza `tailscaled --tun=userspace-networking --no-logs-no-support` con el estado en `/datos/tailscale` y su socket de control en `/run/web`, sin las variables de la web en su entorno.
+  - Si el nodo no tiene sesión, hace `tailscale up` con la clave desde el archivo, `--hostname` (por defecto `web`, un nombre neutro) y `--advertise-tags=tag:giskard-web`. Sin sesión ni clave, se niega a seguir. Con sesión y clave, avisa y no la usa. Siempre borra el archivo.
+  - `tailscale serve reset` y `tailscale serve --bg --https=443 unix:/run/web/web.sock`. Si `serve status --json` trae Funnel o un puerto que no es el 443, vuelve a hacer `reset` y no arranca.
+  - Deriva `ORIGEN_WEB` del `DNSName` del nodo (minúsculas, sin el punto final) y fija `SOCKET_WEB`. Las dos se ignoran si vienen de Railway.
+  - `exec node /opt/web/dist/web/src/principal.js`.
+- **Red.** El servidor escucha solo en el socket Unix `/run/web/web.sock`, 0600 y de `web`. No hay ningún puerto TCP: lo que no pase por `tailscale serve` no llega. Al arrancar imprime solo la clave pública derivada y el resultado de un `/salud` firmado al agente.
+- **Riesgo aceptado.** `tailscaled` y `node` corren con el mismo uid, así que el servidor podría cambiar la configuración de `serve`. Lo mitigan que la política de la tailnet no da `funnel` a la etiqueta y el `serve reset` de cada arranque. Separar uids, más adelante.
+- **Prueba.** `despliegue/web/tests/prueba-contenedor.sh` construye la imagen y otra con un `tailscale` simulado (`tests/tailscale-falso.sh`), que registra sus llamadas y simula el estado, Funnel y el `DNSName`. Con el `tailscaled` real solo prueba el caso sin sesión ni clave.
+- **Sin comprobar hasta Railway** (la lista de la especificación):
+  1. Que `serve` borre las `Tailscale-User-*` del cliente y ponga las suyas, también al abrir el WebSocket, y no las ponga para dispositivos etiquetados.
+  2. Que `http://<IP de Tailscale>:8080` no responda desde otro dispositivo de la tailnet.
+  3. Qué `Host` y `X-Forwarded-*` pasa `serve`.
+  4. El WebSocket a través de `serve` y su tiempo sin actividad.
+  5. El estado en el volumen tras redesplegar: sin volver a autenticarse, mismo certificado, sin caducidad de la clave del nodo etiquetado.
+  6. El `chown` del volumen y `tailscaled` sin root con estado en el volumen.
+  7. La web llega a `trantor.railway.internal:8090`, y la desviación de reloj entre servicios es menor de 30 s.
+  8. `DNSName` sirve para derivar `ORIGEN_WEB`.
+  9. En el móvil: instalación, formato de `MediaRecorder` y la cookie `SameSite=Strict` al abrir la app instalada.
+  10. La RAM real.
+  11. Que `serve` reenvíe al socket Unix con `tailscaled` en userspace y sin root, que `serve status --json` tenga la forma que espera `arrancar-red.sh` (`TCP` con solo el 443 y `AllowFunnel`) y que `--advertise-tags` funcione con una clave ya etiquetada.
 
 ## Servidor interno del agente
 
