@@ -30,12 +30,15 @@ const ESTADOS: Readonly<Record<Exclude<FaseDeVoz, "error">, string>> = {
   pensando: "Giskard está pensando…",
 };
 
+const HABLANDO = "Giskard está hablando…";
+
 const ACTIVAS: ReadonlySet<FaseDeVoz> = new Set(["reposo", "escuchando", "error"]);
 
 export function BotonHablar({ proyecto, alSalir, comprobarSesion, alProyectoDesconocido, dependencias }: Propiedades) {
   const { estado, pulsar, enviarTexto, alternarEscritura } = useVoz({ proyecto, alSalir, comprobarSesion, alProyectoDesconocido, dependencias });
   const escuchando = estado.fase === "escuchando";
-  const anuncio = estado.fase === "error" ? (estado.error ?? "") : ESTADOS[estado.fase];
+  const hablando = estado.fase === "reposo" && estado.voz === "hablando";
+  const anuncio = estado.fase === "error" ? (estado.error ?? "") : hablando ? HABLANDO : ESTADOS[estado.fase];
 
   return (
     <section className="hablar" aria-label="Hablar con Giskard">
@@ -53,6 +56,7 @@ export function BotonHablar({ proyecto, alSalir, comprobarSesion, alProyectoDesc
         Escribir
       </button>
       {estado.escribir && <CuadroDeTexto alEnviar={enviarTexto} ocupado={estado.fase !== "reposo" && estado.fase !== "error"} />}
+      {estado.avisoDeVoz !== null && <p className="aviso-voz">{estado.avisoDeVoz}</p>}
       {estado.transcripcion !== null && <p className="transcripcion">Has dicho: {estado.transcripcion}</p>}
       {estado.respuesta !== null && (
         <section className="respuesta" aria-labelledby="titulo-respuesta">

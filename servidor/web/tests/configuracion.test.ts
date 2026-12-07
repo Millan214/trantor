@@ -176,3 +176,51 @@ for (const [descripcion, mala] of [
     rechaza({ ...BASE, CLAVE_ELEVENLABS_STT: mala }, "CLAVE_ELEVENLABS_STT", "zqxw");
   });
 }
+
+const CLAVE_TTS = "sk_zqxwTTS0123456789abcdefABCDEF";
+const VOZ = "21m00Tcm4TlvDq8ikWAM";
+
+test("sin CLAVE_ELEVENLABS_TTS arranca sin síntesis y con 3000 caracteres diarios", () => {
+  assert.deepEqual(leerConfiguracion(BASE, AHORA).sintesis, { clave: null, voz: null, caracteresDiarios: 3000 });
+});
+
+test("con CLAVE_ELEVENLABS_TTS, VOZ_ELEVENLABS y CARACTERES_TTS_DIARIOS los lee", () => {
+  const configuracion = leerConfiguracion({ ...BASE, CLAVE_ELEVENLABS_TTS: CLAVE_TTS, VOZ_ELEVENLABS: VOZ, CARACTERES_TTS_DIARIOS: "5000" }, AHORA);
+  assert.deepEqual(configuracion.sintesis, { clave: CLAVE_TTS, voz: VOZ, caracteresDiarios: 5000 });
+});
+
+test("CLAVE_ELEVENLABS_TTS sin VOZ_ELEVENLABS se rechaza sin enseñar la clave", () => {
+  rechaza({ ...BASE, CLAVE_ELEVENLABS_TTS: CLAVE_TTS }, "VOZ_ELEVENLABS", "zqxw");
+});
+
+test("CLAVE_ELEVENLABS_TTS igual que CLAVE_ELEVENLABS_STT se rechaza sin enseñar ninguna", () => {
+  rechaza({ ...BASE, CLAVE_ELEVENLABS_TTS: CLAVE_TTS, CLAVE_ELEVENLABS_STT: CLAVE_TTS, VOZ_ELEVENLABS: VOZ }, "CLAVE_ELEVENLABS_TTS", "zqxw");
+});
+
+for (const [descripcion, mala] of [
+  ["corta", "zqxw12345"],
+  ["larga", `zqxw${"a".repeat(200)}`],
+  ["con espacios", "zqxw 0123456789abcdefgh"],
+  ["con salto de línea", `${CLAVE_TTS}\n`],
+  ["con comillas", `"zqxw0123456789abcdefgh"`],
+] as [string, string][]) {
+  test(`una CLAVE_ELEVENLABS_TTS ${descripcion} se rechaza sin enseñar su valor`, () => {
+    rechaza({ ...BASE, CLAVE_ELEVENLABS_TTS: mala, VOZ_ELEVENLABS: VOZ }, "CLAVE_ELEVENLABS_TTS", "zqxw");
+  });
+}
+
+for (const mala of ["zqxw", "zqxw0123456789ab-", "zqxw 0123456789abcd", `zqxw${"a".repeat(40)}`, "zqxw0123456789ab/..", "zqxw0123456789abñ"]) {
+  test(`VOZ_ELEVENLABS ${JSON.stringify(mala)} se rechaza sin enseñar su valor`, () => {
+    rechaza({ ...BASE, CLAVE_ELEVENLABS_TTS: CLAVE_TTS, VOZ_ELEVENLABS: mala }, "VOZ_ELEVENLABS", "zqxw");
+  });
+}
+
+for (const caracteres of ["100", "20000"]) {
+  test(`acepta CARACTERES_TTS_DIARIOS ${caracteres}`, () => {
+    assert.equal(leerConfiguracion({ ...BASE, CARACTERES_TTS_DIARIOS: caracteres }, AHORA).sintesis.caracteresDiarios, Number(caracteres));
+  });
+}
+
+for (const caracteres of ["99", "20001", "0", "1.5", "mil", "-300", "0300", " 300", "100000"]) {
+  test(`rechaza CARACTERES_TTS_DIARIOS ${JSON.stringify(caracteres)}`, () => rechaza({ ...BASE, CARACTERES_TTS_DIARIOS: caracteres }, "CARACTERES_TTS_DIARIOS"));
+}

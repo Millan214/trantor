@@ -266,6 +266,13 @@ select {
   overflow-wrap: anywhere;
 }
 
+.aviso-voz {
+  width: 100%;
+  margin: 0;
+  color: var(--tenue);
+  font-size: 0.9rem;
+}
+
 .cuadro-texto {
   width: 100%;
   display: grid;

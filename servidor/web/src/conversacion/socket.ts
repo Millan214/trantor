@@ -5,13 +5,17 @@ import type { Guardia } from "../acceso/guardia.js";
 import type { Aplicacion } from "../aplicacion.js";
 import type { Catalogo } from "../catalogo.js";
 import { responderError } from "../errores.js";
-import { CIERRES, LIMITES, MENSAJES_DE_ERROR, analizarMensajeCliente } from "../protocolo.js";
-import type { CodigoDeErrorDeTurno, MensajeCliente, MensajeServidor } from "../protocolo.js";
+import { CIERRES, FORMATO_DE_VOZ, LIMITES, MENSAJES_DE_ERROR, TRAMA_DE_VOZ, analizarMensajeCliente } from "../protocolo.js";
+import type { CodigoDeErrorDeTurno, MensajeCliente, MensajeServidor, MotivoSinVoz } from "../protocolo.js";
 import type { Conexion, RegistroDeConexiones } from "./conexiones.js";
 import { Turno } from "./turno.js";
 import type { ManejadorDeTurno, PeticionDeTurno } from "./turno.js";
 import type { Reserva } from "../voz/cupo.js";
-import type { MotivoDeRechazo, RegistroDeVoz, UsoDeVoz } from "../voz/registro-voz.js";
+import type { MotivoDeRechazo, MotivoSinHablar, RegistroDeVoz, UsoDeSintesis, UsoDeVoz } from "../voz/registro-voz.js";
+import { ErrorDeSintesis } from "../voz/sintetizador.js";
+import type { Sintetizador } from "../voz/sintetizador.js";
+import { largoParaVoz, prepararTextoParaVoz } from "../voz/texto-hablado.js";
+import type { EstadoDeCreditos } from "../voz/vigia.js";
 import { ErrorDeTranscripcion } from "../voz/transcriptor.js";
 import type { Transcriptor } from "../voz/transcriptor.js";
 
@@ -44,12 +48,24 @@ export interface Transcripcion {
   cupo: Cupo;
 }
 
+export interface Vigia {
+  estado(): EstadoDeCreditos;
+  marcarAgotado(): void;
+}
+
+export interface Sintesis {
+  sintetizador: Sintetizador;
+  cupo: Cupo;
+  vigia: Vigia;
+}
+
 export interface OpcionesDeConversacion {
   guardia: Guardia;
   catalogo: Catalogo;
   conexiones: RegistroDeConexiones;
   manejador: ManejadorDeTurno;
   transcripcion: Transcripcion | null;
+  sintesis: Sintesis | null;
   registroDeVoz: RegistroDeVoz;
   ahora: () => number;
   limites: LimitesDeConversacion;
@@ -91,6 +107,7 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
   let cola: Promise<void> = Promise.resolve();
   let silencio: NodeJS.Timeout | undefined;
   let duracion: NodeJS.Timeout | undefined;
+  let voz: AbortController | null = null;
 
   if (!opciones.conexiones.agregar(dispositivo.id, conexion)) {
     socket.close(INCUMPLE_LAS_NORMAS);
@@ -105,6 +122,23 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
       return;
     }
     socket.send(JSON.stringify(mensaje));
+  };
+  const enviarAudio = (trozo: Uint8Array): Promise<void> =>
+    new Promise((resolver) => {
+      if (!abierto()) {
+        resolver();
+        return;
+      }
+      if (socket.bufferedAmount > limites.salidaMaxima) {
+        socket.terminate();
+        resolver();
+        return;
+      }
+      socket.send(trozo, { binary: true }, () => resolver());
+    });
+  const callar = (): void => {
+    voz?.abort();
+    voz = null;
   };
   const fallar = (id: string | null, codigo: CodigoDeErrorDeTurno): void => {
     if (ERRORES_DEL_CLIENTE.has(codigo)) {
@@ -230,12 +264,102 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
       })
       .then(
         (respuesta) => {
-          if (respuesta !== null && acabar()) enviar({ tipo: "respuesta", id, texto: respuesta });
+          if (respuesta === null || !acabar()) return;
+          enviar({ tipo: "respuesta", id, texto: respuesta });
+          hablar(id, respuesta);
         },
         (error: unknown) => {
           if (acabar()) fallar(id, error instanceof ErrorDeTurno ? error.codigo : "interno");
         },
       );
+  }
+
+  function hablar(id: string, respuesta: string): void {
+    const sintesis = opciones.sintesis;
+    if (sintesis === null) {
+      enviar({ tipo: "voz-no", id, motivo: "sin-sintetizador" });
+      return;
+    }
+    const texto = prepararTextoParaVoz(respuesta);
+    if (texto === "") return;
+    callar();
+    const control = new AbortController();
+    voz = control;
+    void decir(id, texto, sintesis, control)
+      .catch(() => undefined)
+      .finally(() => {
+        if (voz === control) voz = null;
+      });
+  }
+
+  async function decir(id: string, texto: string, sintesis: Sintesis, control: AbortController): Promise<void> {
+    const señal = control.signal;
+    const caracteres = largoParaVoz(texto);
+    const inicio = performance.now();
+    let bytes = 0;
+    let creditos: number | null = null;
+    const registrar = (evento: UsoDeSintesis["evento"], motivo: MotivoSinHablar | null): void => {
+      const ms = Math.round(performance.now() - inicio);
+      opciones.registroDeVoz({ evento, motivo, dispositivo: dispositivo.id, caracteres, creditos, bytes, ms, hoy: sintesis.cupo.hoy(ahora()) });
+    };
+    const negar = (motivo: MotivoSinHablar, aviso: MotivoSinVoz): void => {
+      if (señal.aborted) {
+        registrar("sin-hablar", "cancelada");
+        return;
+      }
+      registrar("sin-hablar", motivo);
+      enviar({ tipo: "voz-no", id, motivo: aviso });
+    };
+    if (sintesis.vigia.estado() === "agotado") {
+      negar("creditos-agotados", "sin-creditos");
+      return;
+    }
+    let reserva;
+    try {
+      reserva = await sintesis.cupo.reservar(caracteres, ahora());
+    } catch {
+      negar("interno", "fallida");
+      return;
+    }
+    if (reserva !== "ok") {
+      negar(reserva, "tope-diario");
+      return;
+    }
+    if (señal.aborted) {
+      registrar("sin-hablar", "cancelada");
+      return;
+    }
+    const audio = sintesis.sintetizador.sintetizar(texto, señal);
+    try {
+      for await (const trozo of audio) {
+        if (señal.aborted) break;
+        if (bytes === 0) enviar({ tipo: "voz", id, formato: FORMATO_DE_VOZ });
+        for (let desde = 0; desde < trozo.byteLength && !señal.aborted; desde += TRAMA_DE_VOZ) {
+          await enviarAudio(trozo.subarray(desde, desde + TRAMA_DE_VOZ));
+        }
+        bytes += trozo.byteLength;
+      }
+    } catch (error) {
+      creditos = audio.creditos;
+      if (error instanceof ErrorDeSintesis) {
+        if (error.fallo === "sin-creditos" && !señal.aborted) sintesis.vigia.marcarAgotado();
+        negar(error.fallo, error.fallo === "sin-creditos" ? "sin-creditos" : "fallida");
+        return;
+      }
+      negar("interno", "fallida");
+      return;
+    }
+    creditos = audio.creditos;
+    if (señal.aborted) {
+      registrar("sin-hablar", "cancelada");
+      return;
+    }
+    if (bytes === 0) {
+      negar("respuesta", "fallida");
+      return;
+    }
+    registrar("hablada", null);
+    enviar({ tipo: "voz-fin", id, bytes });
   }
 
   function terminar(id: string): void {
@@ -313,6 +437,7 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
       return;
     }
     erroresSeguidos = 0;
+    if (mensaje.tipo !== "fin") callar();
     if (mensaje.tipo === "inicio") await empezar(mensaje);
     else if (mensaje.tipo === "texto") await recibirTexto(mensaje);
     else if (mensaje.tipo === "fin") terminar(mensaje.id);
@@ -367,6 +492,7 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
     clearTimeout(plazo);
     enCurso?.abort();
     enCurso = null;
+    callar();
     opciones.conexiones.quitar(dispositivo.id, conexion);
   });
 }

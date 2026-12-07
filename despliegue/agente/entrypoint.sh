@@ -44,7 +44,11 @@ if [ -n "${CLAVE_ELEVENLABS_STT:-}" ]; then
   echo "error: CLAVE_ELEVENLABS_STT no puede estar en el servicio del agente; vive solo en el servicio web" >&2
   exit 64
 fi
-unset SECRETO_AGENTE CLAVE_PRIVADA_WEB CLAVE_ELEVENLABS_STT
+if [ -n "${CLAVE_ELEVENLABS_TTS:-}" ]; then
+  echo "error: CLAVE_ELEVENLABS_TTS no puede estar en el servicio del agente; vive solo en el servicio web" >&2
+  exit 64
+fi
+unset SECRETO_AGENTE CLAVE_PRIVADA_WEB CLAVE_ELEVENLABS_STT CLAVE_ELEVENLABS_TTS
 
 for variable in ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY; do
   eval "valor=\${$variable:-}"

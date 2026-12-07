@@ -17,6 +17,13 @@ export interface Configuracion {
   origenWeb: string;
   emparejamientoLibreHasta: number | null;
   transcripcion: AjustesDeTranscripcion;
+  sintesis: AjustesDeSintesis;
+}
+
+export interface AjustesDeSintesis {
+  clave: string | null;
+  voz: string | null;
+  caracteresDiarios: number;
 }
 
 export interface AjustesDeTranscripcion {
@@ -31,6 +38,11 @@ const ORIGEN = /^(?:https:\/\/[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63})+|http:\/\/(?:
 const FECHA = /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
 const CLAVE_STT = /^[A-Za-z0-9_-]{20,200}$/;
 const MINUTOS = /^[1-9]\d{0,2}$/;
+const VOZ = /^[A-Za-z0-9]{16,40}$/;
+const CARACTERES = /^[1-9]\d{2,4}$/;
+const CARACTERES_POR_DEFECTO = 3000;
+const MINIMO_CARACTERES = 100;
+const MAXIMO_CARACTERES = 20_000;
 const MINUTOS_POR_DEFECTO = 10;
 const MAXIMO_MINUTOS = 120;
 const PROHIBIDAS = ["SECRETO_AGENTE", "CLAVE_PUBLICA_WEB", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "GH_TOKEN", "TS_AUTHKEY"];
@@ -110,6 +122,25 @@ function leerTranscripcion(entorno: Record<string, string | undefined>): Ajustes
   return { clave: clave === "" ? null : clave, minutosDiarios: minutos };
 }
 
+function leerSintesis(entorno: Record<string, string | undefined>): AjustesDeSintesis {
+  const clave = entorno.CLAVE_ELEVENLABS_TTS ?? "";
+  const voz = entorno.VOZ_ELEVENLABS ?? "";
+  if (clave !== "" && !CLAVE_STT.test(clave)) {
+    throw new ErrorDeConfiguracion("CLAVE_ELEVENLABS_TTS no es válida: debe tener de 20 a 200 caracteres A-Z, a-z, 0-9, _ o -, en una línea y sin comillas");
+  }
+  if (clave !== "" && clave === (entorno.CLAVE_ELEVENLABS_STT ?? "")) {
+    throw new ErrorDeConfiguracion("CLAVE_ELEVENLABS_TTS no puede ser la misma que CLAVE_ELEVENLABS_STT; crea una clave solo con Text to Speech y User");
+  }
+  if (clave !== "" && voz === "") throw new ErrorDeConfiguracion("falta VOZ_ELEVENLABS; es el identificador de la voz de ElevenLabs que usa CLAVE_ELEVENLABS_TTS");
+  if (voz !== "" && !VOZ.test(voz)) throw new ErrorDeConfiguracion("VOZ_ELEVENLABS no es válida: debe tener de 16 a 40 letras o números, sin espacios ni comillas");
+  const texto = entorno.CARACTERES_TTS_DIARIOS ?? "";
+  const caracteres = texto === "" ? CARACTERES_POR_DEFECTO : Number(texto);
+  if (texto !== "" && (!CARACTERES.test(texto) || caracteres < MINIMO_CARACTERES || caracteres > MAXIMO_CARACTERES)) {
+    throw new ErrorDeConfiguracion(`CARACTERES_TTS_DIARIOS debe ser un número entero de ${MINIMO_CARACTERES} a ${MAXIMO_CARACTERES}`);
+  }
+  return clave === "" ? { clave: null, voz: null, caracteresDiarios: caracteres } : { clave, voz, caracteresDiarios: caracteres };
+}
+
 export function leerConfiguracion(entorno: Record<string, string | undefined>, ahora: number): Configuracion {
   comprobarProhibidas(entorno);
   return {
@@ -120,5 +151,6 @@ export function leerConfiguracion(entorno: Record<string, string | undefined>, a
     origenWeb: leerOrigen(entorno),
     emparejamientoLibreHasta: leerLibre(entorno, ahora),
     transcripcion: leerTranscripcion(entorno),
+    sintesis: leerSintesis(entorno),
   };
 }

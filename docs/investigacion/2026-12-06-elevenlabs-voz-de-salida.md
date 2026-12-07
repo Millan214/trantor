@@ -91,7 +91,7 @@ ElevenLabs no publica una medida de calidad por idioma. Flash prioriza la veloci
 1. **Modelo:** `eleven_flash_v2_5` por `stream-input`, con `model_id` siempre explícito. Si no se indica, el endpoint usa `eleven_multilingual_v2`, que cuesta el doble. Probar `eleven_v4_turbo` por HTTP si Flash suena plano en español.
 2. **Plan:** Starter, de 6 USD al mes. Medir el gasto un mes real y subir a Creator solo si la voz local salta demasiado pronto. Es un gasto nuevo y lo decide la persona.
 3. **Clave:**
-   - una sola, en `ELEVENLABS_API_KEY` del servicio web, nunca en el del agente ni en la PWA (RS4, RS6);
+   - una sola, en `ELEVENLABS_API_KEY` del servicio web, nunca en el del agente ni en la PWA (RS4, RS6). *Nota del 2026-12-07: se sustituyó por dos claves en el servicio web, `CLAVE_ELEVENLABS_STT` (F2.3) y `CLAVE_ELEVENLABS_TTS` (F2.4), cada una con su alcance y su tope de créditos;*
    - alcance: solo Text to Speech, User para la consulta de créditos y Speech to Text si se adopta Scribe;
    - tope de créditos por clave;
    - caducidad: «Never» con rotación a mano, o 30 días si se acepta rotarla cada mes;
