@@ -1,5 +1,6 @@
 import { ErrorDeConfiguracion, leerConfiguracion } from "./configuracion.js";
 import type { Configuracion } from "./configuracion.js";
+import { RAIZ_BOVEDA } from "./proyectos.js";
 import { crearServidor } from "./servidor.js";
 
 function salirConError(mensaje: string, codigo: number): never {
@@ -19,7 +20,7 @@ function configurar(): Configuracion {
 }
 
 const configuracion = configurar();
-const servidor = crearServidor({ clavePublica: configuracion.clavePublica });
+const servidor = crearServidor({ clavePublica: configuracion.clavePublica, raizBoveda: RAIZ_BOVEDA });
 
 servidor.on("error", (error: NodeJS.ErrnoException) => {
   salirConError(`el servidor del agente no puede escuchar en [${configuracion.direccion}]:${configuracion.puerto} (${error.code ?? error.message})`, 1);

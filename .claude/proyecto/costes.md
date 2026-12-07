@@ -18,6 +18,11 @@ Precios de https://docs.railway.com/pricing/plans, consultados el 2026-12-05.
 - **Copias en tu ordenador (F1.10):** gratis.
 
 - **Servidor interno del agente (F1.8):** el proceso Node en reposo usa unos 18 MB, medido en Docker local el 2026-12-06. Son menos de 0,20 USD al mes.
+- **Servicio web (F2.2):** medido en Docker local el 2026-12-07 con `docker stats`, en reposo y tras 40 s.
+  - El contenedor con un `tailscale` simulado usa 43 MiB. De eso, el proceso `node` del servidor tiene unos 31 MiB de memoria anónima, y el `tailscaled` simulado, que también es un `node`, unos 9 MiB.
+  - El `tailscaled` real, sin sesión, usa 6,4 MiB. Con sesión, con el netstack en userspace y la conexión a DERP, usará más: no se puede medir sin un nodo real.
+  - Estimación: 50–80 MB, unos 0,5–0,8 USD al mes. Es menos que los 80–120 MB de la especificación. La RAM real se mira en Railway.
+  - **Medido en Railway el 2026-12-07** con `railway metrics`: 63 MB en reposo, 68 MB de media y 84 MB de máximo en la primera hora. Unos 0,7 USD al mes.
 - **Límite de gasto:** el límite de uso duro de Railway se configura antes de dejar nada encendido.
 - **ElevenLabs:** el plan de pago más barato, Starter, cuesta 6 USD al mes con 30 000 créditos; `eleven_flash_v2_5` gasta 0,5 por carácter por API. Al agotarse no hay excedente automático, y la voz local cubre. Detalle y cifras por comprobar en `docs/investigacion/2026-12-06-elevenlabs-voz-de-salida.md` (precios consultados el 2026-12-06).
 - **Whisper en Railway, si llegara:** con el modelo cargado todo el mes, `small` ocupa ~0,85–1,5 GB (8,5–15 USD/mes) y `medium` ~2,1 GB (~21 USD/mes). Ver `docs/investigacion/2026-12-06-transcripcion-de-voz.md`.

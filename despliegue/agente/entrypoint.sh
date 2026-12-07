@@ -14,6 +14,15 @@ for variable in RAILWAY_PUBLIC_DOMAIN RAILWAY_TCP_PROXY_DOMAIN; do
   fi
 done
 
+for variable in $(env | sed -n 's/^\(TS_[A-Za-z0-9_]*\)=.*/\1/p'); do
+  eval "valor=\${$variable:-}"
+  if [ -n "$valor" ]; then
+    echo "error: $variable está puesta: el servicio del agente nunca entra en la tailnet; bórrala del servicio en Railway" >&2
+    exit 64
+  fi
+  unset "$variable"
+done
+
 for variable in GITHUB_TOKEN GH_TOKEN; do
   eval "valor=\${$variable:-}"
   if [ -n "$valor" ]; then

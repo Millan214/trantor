@@ -44,6 +44,7 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 | Servicio | Construcción | Root Directory | Watch paths | Reinicio | Dominios | Volumen | Variables |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `trantor` (agente) | `RAILWAY_DOCKERFILE_PATH=despliegue/agente/Dockerfile` | vacío (raíz del repositorio) | `/despliegue/agente/**`, `/servidor/agente/**` | On Failure | ninguno, ni proxy TCP | `/datos`, sin copias programadas: el plan Hobby no las permite (2026-12-06) | `CLAUDE_CODE_OAUTH_TOKEN` (o `ANTHROPIC_API_KEY` de respaldo), `GITHUB_TOKEN_LECTURA`, `CLAVE_PUBLICA_WEB` (desde F1.13; antes `SECRETO_AGENTE`, que el arranque ya rechaza) |
+| `web` (F2.2; creado el 2026-12-07 sin fuente conectada, a la espera de `TS_AUTHKEY`) | `RAILWAY_DOCKERFILE_PATH=despliegue/web/Dockerfile` | vacío (raíz del repositorio) | `/despliegue/web/**`, `/servidor/web/**`, `/web/**`, `/servidor/agente/src/firma.ts`, `/servidor/agente/src/proyectos.ts` | On Failure | ninguno, ni proxy TCP: solo `tailscale serve` dentro de la tailnet | `/datos` (`web-volume`; `/datos/web` y `/datos/tailscale`) | `TS_AUTHKEY` (solo el primer arranque), `TS_HOSTNAME` (opcional), `CLAVE_PRIVADA_WEB`, `URL_AGENTE`, `USUARIO_TAILSCALE`, `EMPAREJAMIENTO_LIBRE_HASTA` (opcional) |
 - Acceso a GitHub con tokens de grano fino: uno de solo lectura para los repositorios buenos y, cuando haga falta escribir, otro que solo escribe en los repositorios aparte. Sin GitHub Pro.
 - Lo dicho sobre contenedores y volúmenes viene de extractos de búsqueda, sin abrir la documentación completa. Compruébalo antes de basar código en ello.
 
@@ -66,11 +67,80 @@ Cada cliente habla con el servidor de Railway, que accede al agente y a la bóve
 - El servidor interno del agente, también en Node. Ver la decisión del 2026-12-06.
 - Acceso por Tailscale, sin nada público: el servicio web corre `tailscaled` en modo userspace y `tailscale serve` le da HTTPS en `*.ts.net`; dentro de la app, un token por dispositivo (RS3). El reloj llega a través del móvil.
 
+## Servicio web
+
+Desde F2.2. El servidor está en `servidor/web/` (Fastify), la PWA en `web/` y la imagen en `despliegue/web/`. Especificación: `docs/specs/2026-12-06-f2-2-pwa.md`. El servicio `web` existe en Railway desde el 2026-12-07, con el volumen `web-volume` en `/datos`, `RAILWAY_DOCKERFILE_PATH`, `URL_AGENTE` y `CLAVE_PRIVADA_WEB`. El par de claves se generó ese día con `clave-en-linea --generar` y la privada fue por tubería a Railway sin imprimirse; la pública sustituyó a la anterior en `CLAVE_PUBLICA_WEB` de `trantor`. Falta conectar la fuente (repositorio y rama), `TS_AUTHKEY` y `USUARIO_TAILSCALE`.
+
+- **Imagen.** `despliegue/web/Dockerfile`, de cuatro etapas sobre `node:22-bookworm-slim` fijada por digest:
+  - la PWA, con `npm ci --ignore-scripts` y `npm run build` (`vite build` y `comprobar-dist`);
+  - el servidor, con `tsc` y `rootDir: ".."`, que compila también `firma.ts` y `proyectos.ts` del agente;
+  - las dependencias de producción, con `npm ci --omit=dev --ignore-scripts`;
+  - la final: `tailscale` y `tailscaled` copiados de `tailscale/tailscale:v1.104.7` fijada por digest, `tini`, `gosu`, el usuario `web` y nada setuid. Sin `USER`, como el agente.
+
+  En la final, todo está en `/opt/web`: `package.json`, `node_modules`, `dist/web/src`, `dist/agente/src` y la PWA en `publico`. Sin fuentes, sin pruebas y sin dependencias de desarrollo. El `.dockerignore` de la raíz es la lista blanca de las dos imágenes.
+- **`arrancar.sh`, como root.**
+  - Se niega a arrancar con estas variables. Las vacías no cuentan.
+    - Las de red pública: `RAILWAY_PUBLIC_DOMAIN`, `RAILWAY_TCP_PROXY_DOMAIN`, `RAILWAY_TCP_PROXY_PORT` y `RAILWAY_TCP_APPLICATION_PORT`.
+    - Cualquier `TS_*` o `TAILSCALE_*` salvo `TS_AUTHKEY` y `TS_HOSTNAME`. Entre ellas, `TS_FUNNEL`, `TS_SERVE_CONFIG`, `TS_DEST_IP` y `TS_EXTRA_ARGS`.
+    - Las que cambian cómo arranca un proceso o a dónde se conecta: `NODE_OPTIONS`, `LD_PRELOAD`, `LD_LIBRARY_PATH` y los proxies.
+    - Las credenciales de otros servicios: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GITHUB_TOKEN*`, `GH_TOKEN`, `SECRETO_AGENTE` y `CLAVE_PUBLICA_WEB`.
+  - Comprueba el formato de `TS_AUTHKEY`, `TS_HOSTNAME`, `CLAVE_PRIVADA_WEB`, `URL_AGENTE`, `USUARIO_TAILSCALE` y `EMPAREJAMIENTO_LIBRE_HASTA` antes de tocar la red. Ningún mensaje enseña un valor. El servidor vuelve a validarlas entero al arrancar.
+  - Deja `/datos/web`, `/datos/tailscale` y `/run/web` a nombre de `web` y en 0700, con `chown -h`. Se niega si alguna es un enlace.
+  - Escribe `TS_AUTHKEY` en `/run/web/clave-tailscale` (0600, fuera del volumen), la quita del entorno y hace `exec gosu web tini -g -- arrancar-red`.
+- **`arrancar-red.sh`, como `web`.**
+  - Lanza `tailscaled --tun=userspace-networking --no-logs-no-support` con el estado en `/datos/tailscale` y su socket de control en `/run/web`, sin las variables de la web en su entorno.
+  - Si el nodo no tiene sesión, hace `tailscale up` con la clave desde el archivo, `--hostname` (por defecto `web`, un nombre neutro) y `--advertise-tags=tag:giskard-web`. Sin sesión ni clave, se niega a seguir. Con sesión y clave, avisa y no la usa. Siempre borra el archivo.
+  - `tailscale serve reset` y `tailscale serve --bg --https=443 http://127.0.0.1:8080`. Hasta el 2026-12-07 apuntaba al socket Unix `/run/web/web.sock`, pero `tailscaled` 1.104.7 solo deja a root servir una ruta o un socket Unix (respondía «401 Unauthorized: must be root…») y la decisión es no usar root. Cada llamada a `tailscale` tiene un límite de 60 s y no lleva la clave privada en su entorno.
+  - Compara `serve status --json` con una lista blanca: solo `TCP` con `{"443": {"HTTPS": true}}` y `Web` con un único manejador `/` exactamente igual a `{"Proxy": "http://127.0.0.1:8080"}` en `<DNSName>:443` (la forma que escribe `ExpandProxyTargetValue` de 1.104.7 para ese destino: sin barra final y sin `AcceptAppCaps`). Si trae Funnel (también en `Foreground`), `Services`, `TCPForward` o cualquier otra cosa, vuelve a hacer `reset` y no arranca.
+  - Deriva `ORIGEN_WEB` del `DNSName` del nodo (minúsculas, sin el punto final); si viene de Railway, se ignora. `SOCKET_WEB` ya no existe.
+  - Deja un vigilante: si `tailscaled` muere, manda `SIGHUP` a node, que sale con error para que Railway reinicie el servicio.
+  - `exec node /opt/web/dist/web/src/principal.js`.
+- **Usuario.** `web` tiene el uid fijo 10001, sin home ni shell. La imagen final no lleva `npm`, `npx`, `corepack` ni `yarn`.
+- **Red.** El servidor escucha solo en `127.0.0.1:8080`, fijo en el código: no hace caso de `PORT` ni `HOST` y nunca escucha en `0.0.0.0` ni en `::`. Desde el 2026-12-07; antes, un socket Unix. Al arrancar imprime solo la clave pública derivada y el resultado de un `/salud` firmado al agente.
+- **Riesgo aceptado.** `tailscaled` y `node` corren con el mismo uid. Quien comprometa node puede leer `/datos/tailscale/tailscaled.state` (la clave del nodo) y usar el socket de control para cambiar `serve` o pedir Funnel. La comprobación de `serve` solo corre al arrancar.
+  - **Requisito de la política de la tailnet:** `tag:giskard-web` no puede tener el atributo `funnel` en `nodeAttrs`. Es lo único que impide Funnel después del arranque. Se comprueba a mano en la consola de Tailscale al crear el servicio y en cada cambio de la política.
+  - Mitigación: el `serve reset` de cada arranque.
+  - Separar uids (un usuario para `tailscaled` y otro para node, con un grupo para el socket de la web) queda para más adelante, como dice la especificación.
+- **Riesgo aceptado (2026-12-07): el puerto 8080 por la tailnet.** En modo userspace, `tailscaled` puede reenviar una conexión de la tailnet a `100.x:8080` directamente a `127.0.0.1:8080`, sin pasar por `serve` y sin sus cabeceras de identidad. Con una `Tailscale-User-Login` falsa, alguien de la tailnet podría hacerse pasar por la persona.
+  - **Condición:** la ACL de la tailnet solo permite `tcp:443` hacia `tag:giskard-web`. Se comprueba a mano en la consola de Tailscale al crear el servicio y en cada cambio de la política.
+  - **Prueba:** desde el móvil, `http://<IP de Tailscale del nodo>:8080` no responde (punto 2 de abajo). Si responde, F2.2 no se cierra.
+- **Riesgo aceptado (RS11).** `tailscale serve --https` pide un certificado a Let's Encrypt y el nombre `<máquina>.<tailnet>.ts.net` queda en los registros públicos de transparencia de certificados. El nombre de máquina es neutro (`web` por defecto); el de la tailnet queda a la vista. No tiene arreglo técnico.
+- **Puerta de identidad.** La única identidad es la cabecera `Tailscale-User-Login` que pone `serve`. F2.2 no se da por cerrado hasta comprobar en Railway los puntos 1, 2, 3 y 11 de abajo. La prueba mínima: una petición con `Tailscale-User-Login` falsa desde un dispositivo de la tailnet con otra identidad tiene que llegar con la identidad real. El resultado se anota aquí.
+- **Con cero dispositivos activos basta la cabecera** (por diseño). Si caducan o se revocan todos, cualquier dispositivo del dueño en la tailnet se empareja solo. Depende de la ACL de la tailnet y de que la etiqueta no tenga `funnel`.
+- **Prueba.** `despliegue/web/tests/prueba-contenedor.sh` construye la imagen y otra con un `tailscale` simulado (`tests/tailscale-falso.sh`), que registra sus llamadas y simula el estado, Funnel y el `DNSName`. Con el `tailscaled` real solo prueba el caso sin sesión ni clave.
+- **Comprobado en Railway el 2026-12-07** (desde el PC, con Tailscale para Windows):
+  - `tailscaled` sin root con el estado en el volumen: tras redesplegar no vuelve a autenticarse (puntos 5 y 6, sin esperar a la caducidad del certificado).
+  - `serve` reenvía a `127.0.0.1:8080`, `serve status --json` casa con la lista blanca y no hay Funnel (punto 11).
+  - `ORIGEN_WEB` derivado de `DNSName` funciona: la CSP lleva `wss://web.tail187df4.ts.net` y pasan las comprobaciones de `Origin` (punto 8).
+  - La web llega al agente por `trantor.railway.internal:8090` con la firma nueva: `/salud` firmada, correcta (punto 7).
+  - WebSocket a través de `serve`: abre en unos 3,5 s. Un turno de 5,5 s de audio desde Chrome en el PC recibe la respuesta provisional (punto 4).
+  - Emparejamiento del primer dispositivo y en modo de recuperación.
+  - **Primer intento con `unix:`:** falló, porque `tailscaled` solo deja a root servir un socket Unix. Ver la decisión del 2026-12-07.
+- **MTU 1200 en `tailscaled` (2026-12-07).** Desde el Pixel 7, por Tailscale solo pasan paquetes de hasta unos 1248 bytes. Con 1280, el TLS del servidor no llegaba: ping y conexiones cortas iban, pero la página se quedaba en `ERR_TIMED_OUT`. Se vio con `adb` y Chrome remoto en el móvil. `arrancar-red.sh` arranca `tailscaled` con `TS_DEBUG_MTU=1200`, y desde entonces el móvil carga, se empareja y manda audio.
+- **Comprobado también el 2026-12-07:**
+  - El puerto 8080 no responde desde el PC, ni por nombre ni por IP de Tailscale (punto 2).
+  - Una cabecera `Tailscale-User-Login` falsa del cliente llega sustituida por la identidad real: `serve` la reemplaza (punto 1, para usuarios; los dispositivos etiquetados no se han probado).
+  - `trustProxy` está apagado y nada depende de `Host` ni de `X-Forwarded-*`: el origen sale de `ORIGEN_WEB` (punto 3).
+  - En el móvil: emparejamiento, aprobación desde otro dispositivo, WebSocket y audio en Chrome (punto 9, salvo la app instalada).
+  - RAM en Railway: 63 MB ahora, 68 MB de media y 84 MB de máximo en la primera hora (punto 10).
+- **Sin comprobar hasta Railway** (la lista de la especificación):
+  1. Que `serve` borre las `Tailscale-User-*` del cliente y ponga las suyas, también al abrir el WebSocket, y no las ponga para dispositivos etiquetados.
+  2. Que `http://<IP de Tailscale>:8080` no responda desde el móvil ni desde otro dispositivo de la tailnet: es la condición del riesgo aceptado del 2026-12-07. Hay que comprobarlo antes que la puerta de identidad.
+  3. Qué `Host` y `X-Forwarded-*` pasa `serve`.
+  4. El WebSocket a través de `serve` y su tiempo sin actividad.
+  5. El estado en el volumen tras redesplegar: sin volver a autenticarse, mismo certificado, sin caducidad de la clave del nodo etiquetado.
+  6. El `chown` del volumen y `tailscaled` sin root con estado en el volumen.
+  7. La web llega a `trantor.railway.internal:8090`, y la desviación de reloj entre servicios es menor de 30 s.
+  8. `DNSName` sirve para derivar `ORIGEN_WEB`.
+  9. En el móvil: instalación, formato de `MediaRecorder` y la cookie `SameSite=Strict` al abrir la app instalada.
+  10. La RAM real.
+  11. Que `serve` reenvíe a `http://127.0.0.1:8080` con `tailscaled` en userspace y sin root, que `serve status --json` tenga exactamente la forma de la lista blanca de `arrancar-red.sh` (si trae algún campo más, la web no arranca y hay que ajustar la lista), que en `/proc/net/tcp*` solo se escuche en `127.0.0.1:8080` y que `--advertise-tags` funcione con una clave ya etiquetada. El 2026-12-07 se vio en Railway que el socket Unix no vale sin root.
+
 ## Servidor interno del agente
 
 Es la frontera entre el servicio web y el del agente (RS6). El código está en `servidor/agente/`.
 
-- Escucha en `[::]:8090`, en el puerto fijo y no en `PORT`. Solo se llega por la red privada: `http://<servicio>.railway.internal:8090`. No tiene dominio público, y el servicio del agente no entra nunca en la tailnet.
+- Escucha en `[::]:8090`, en el puerto fijo y no en `PORT`. Solo se llega por la red privada: `http://<servicio>.railway.internal:8090`. No tiene dominio público, y el servicio del agente no entra nunca en la tailnet: desde F2.2, `entrypoint.sh` se niega a arrancar si hay alguna variable `TS_*` con valor (`TS_AUTHKEY`, `TS_HOSTNAME`…), sin enseñarlo, y quita las que están vacías.
 - Desde F1.13, cada petición va firmada por el servicio web con Ed25519 (decisión del 2026-12-06, «Firma en lugar de secreto compartido»):
   - **Cabeceras.** `X-Trantor-Fecha` lleva milisegundos Unix, `X-Trantor-Nonce` 16 bytes aleatorios en base64url y `X-Trantor-Firma` 64 bytes en base64url.
   - **Qué se firma.** La cadena `trantor-v1`, la audiencia (`agente`, para que una firma no sirva contra otro servicio con la misma clave), el método, la ruta con su consulta tal cual llega, la fecha, el nonce y el sha256 del cuerpo en hexadecimal, separados por saltos de línea. Está en `servidor/agente/src/firma.ts`, que también usará la web.
@@ -79,11 +149,14 @@ Es la frontera entre el servicio web y el del agente (RS6). El código está en 
   - **Ventana.** Se aceptan firmas con la hora a menos de 30 s del reloj del servidor y posterior a su arranque, para que tras un reinicio no se pueda repetir una petición antigua. Hay una sola réplica: con más, la caché de nonces tendría que compartirse. Cada nonce se recuerda mientras dura su ventana, en una caché de 10 000 como mucho. Si se llena, responde 503 en lugar de olvidar nonces.
 - Respuestas:
   - 401 sin firma válida, con la hora fuera de la ventana o con un nonce repetido, sin decir si la ruta existe;
-  - 413 si el cuerpo pasa de 64 KiB, o si `/salud` trae cuerpo;
+  - 413 si el cuerpo pasa de 64 KiB, o si una ruta `GET` trae cuerpo;
   - 404 si la ruta no existe;
   - 405 si el método no es el permitido;
-  - 503 si la caché de nonces está llena.
-- Hoy solo existe `GET /salud`, que responde 204. Lanzar `claude -p` llega con F2.6, con los permisos de F1.9 (RS5): ver «Permisos de `claude`». Correrá como `agente`, con `spawn` sin shell, el prompt por stdin y el entorno de `entornoParaClaude` (`servidor/agente/src/entorno-claude.ts`): una lista blanca con una sola credencial de Claude, sin la clave pública, sin `GIT_CONFIG_*` y sin `NODE_OPTIONS`.
+  - 503 si la caché de nonces está llena (con `Retry-After: 30`) o, en `/proyectos`, si falta la bóveda.
+- Las rutas están en una tabla de `servidor/agente/src/servidor.ts`, todas `GET` y sin cuerpo. La consulta forma parte de la ruta: `/salud?x=1` responde 404.
+  - **`GET /salud`** responde 204.
+  - **`GET /proyectos`** (desde F2.2) responde 200 con `{"proyectos": [...], "truncada": false}`, `Content-Type: application/json; charset=utf-8` y `Cache-Control: no-store`. Lo hace `listarProyectos` en `servidor/agente/src/proyectos.ts`, que solo depende de Node para que la web lo pueda compilar. Mira `01 Projects` dentro de `/datos/repos/boveda`: solo carpetas reales (con `lstat`, sin enlaces ni archivos); fuera los nombres ocultos, los que no cumplen `nombreDeProyectoValido` (el mismo patrón que el campo `proyecto` de la memoria) y los que no están en NFC. Los nombres se filtran, nunca se reescriben. Lee 2000 entradas como mucho y devuelve 200 como mucho, en orden español, en un JSON de 16 KiB como mucho; si se queda corta en cualquiera de los tres, `truncada` es `true`. Si la bóveda o `01 Projects` faltan o no son carpetas reales, responde 503 sin cuerpo.
+- Lanzar `claude -p` llega con F2.6, con los permisos de F1.9 (RS5): ver «Permisos de `claude`». Correrá como `agente`, con `spawn` sin shell, el prompt por stdin y el entorno de `entornoParaClaude` (`servidor/agente/src/entorno-claude.ts`): una lista blanca con una sola credencial de Claude, sin la clave pública, sin `GIT_CONFIG_*` y sin `NODE_OPTIONS`.
 - Riesgo aceptado: `claude` corre con el mismo uid que el servidor y puede leer lo que este tenga en `/proc`. Desde F1.13 ahí no hay nada que sirva para hacerse pasar por la web. Los uids se separan antes de que entre un token de escritura en el contenedor o de que `claude` tenga Bash.
 - Riesgo aceptado: las peticiones viajan en HTTP sin cifrar por la red privada de Railway, que comparten todos los servicios del proyecto. Un servicio ajeno las vería, pero no podría falsificarlas ni repetirlas. En el proyecto solo debe haber servicios propios.
 

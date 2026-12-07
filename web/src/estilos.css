@@ -1,0 +1,343 @@
+:root {
+  color-scheme: dark;
+  --fondo: #0b1020;
+  --superficie: #151c33;
+  --borde: #2a3558;
+  --texto: #e8ecf8;
+  --tenue: #9aa5c4;
+  --acento: #7aa2ff;
+  --acento-texto: #0b1020;
+  --peligro: #ff7a85;
+  --exito: #7be0a8;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+  background: var(--fondo);
+  color: var(--texto);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+h1 {
+  font-size: 1.6rem;
+  margin: 0 0 1rem;
+}
+
+h2 {
+  font-size: 1.15rem;
+  margin: 1.5rem 0 0.75rem;
+}
+
+button {
+  font: inherit;
+  border: 1px solid var(--acento);
+  background: var(--acento);
+  color: var(--acento-texto);
+  border-radius: 0.6rem;
+  padding: 0.55rem 1rem;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+button.secundario {
+  background: transparent;
+  color: var(--texto);
+  border-color: var(--borde);
+}
+
+button.peligro {
+  background: var(--peligro);
+  border-color: var(--peligro);
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid var(--acento);
+  outline-offset: 2px;
+}
+
+input,
+select {
+  font: inherit;
+  color: var(--texto);
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: 0.6rem;
+  padding: 0.55rem 0.75rem;
+  width: 100%;
+}
+
+.marco {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.navegacion {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--borde);
+}
+
+.navegacion button {
+  background: transparent;
+  color: var(--tenue);
+  border-color: transparent;
+}
+
+.navegacion button[aria-current="page"] {
+  color: var(--texto);
+  border-color: var(--borde);
+  background: var(--superficie);
+}
+
+.pantalla {
+  width: 100%;
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+}
+
+.cargando {
+  padding: 2rem;
+  text-align: center;
+  color: var(--tenue);
+}
+
+.formulario {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.aviso {
+  color: var(--exito);
+}
+
+.error {
+  color: var(--peligro);
+}
+
+.detalle {
+  color: var(--tenue);
+  margin: 0.25rem 0;
+  font-size: 0.95rem;
+}
+
+.codigo {
+  font-size: 2.5rem;
+  letter-spacing: 0.4rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  margin: 1rem 0;
+}
+
+.tarjetas {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.tarjeta {
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: 0.8rem;
+  padding: 0.9rem 1rem;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.nombre {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.etiqueta {
+  margin-left: 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--acento);
+}
+
+.acciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.registro {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.registro li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--borde);
+  overflow-wrap: anywhere;
+}
+
+.registro time {
+  color: var(--tenue);
+  font-variant-numeric: tabular-nums;
+}
+
+.principal {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.selector-proyecto {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.hablar {
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  padding: 1rem 0;
+}
+
+.boton-hablar {
+  width: 10rem;
+  height: 10rem;
+  border-radius: 50%;
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.boton-hablar[aria-pressed="true"] {
+  background: var(--peligro);
+  border-color: var(--peligro);
+}
+
+.estado-voz {
+  margin: 0;
+  min-height: 1.5em;
+  text-align: center;
+  color: var(--tenue);
+}
+
+.estado-voz.error {
+  color: var(--peligro);
+}
+
+.respuesta {
+  width: 100%;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: 0.8rem;
+  padding: 0.9rem 1rem;
+}
+
+.respuesta h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  color: var(--tenue);
+}
+
+.respuesta p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.aura {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 14rem;
+  height: 14rem;
+}
+
+.aura .boton-hablar {
+  position: relative;
+  z-index: 1;
+  transition: background-color 200ms ease, transform 200ms ease;
+}
+
+.aura[data-fase="escuchando"] .boton-hablar {
+  transform: scale(1.04);
+}
+
+.aura-anillo {
+  position: absolute;
+  inset: 2rem;
+  border-radius: 50%;
+  border: 2px solid var(--acento);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.aura[data-fase="escuchando"] .aura-anillo {
+  border-color: var(--peligro);
+  animation: latido 1.6s ease-out infinite;
+}
+
+.aura[data-fase="escuchando"] .aura-anillo-segundo {
+  animation-delay: 0.8s;
+}
+
+.aura[data-fase="pensando"] .aura-anillo,
+.aura[data-fase="enviando"] .aura-anillo {
+  animation: respiracion 2.4s ease-in-out infinite;
+}
+
+@keyframes latido {
+  from {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  to {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+@keyframes respiracion {
+  0%,
+  100% {
+    transform: scale(1.05);
+    opacity: 0.25;
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: 0.6;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .aura[data-fase="escuchando"] .aura-anillo,
+  .aura[data-fase="pensando"] .aura-anillo,
+  .aura[data-fase="enviando"] .aura-anillo {
+    opacity: 0.7;
+    transform: scale(1.2);
+  }
+
+  .aura[data-fase="escuchando"] .boton-hablar {
+    transform: none;
+  }
+}
