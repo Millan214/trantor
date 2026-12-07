@@ -32,7 +32,24 @@
       "Edit(//sys/**)",
       "Edit(//datos/claude/**)",
       "Edit(//datos/repos/trantor/**)",
-      "Edit(//datos/repos/boveda/.git/**)"
+      "Edit(//datos/repos/boveda/.git/**)",
+      "Edit(//run/**)",
+      "Edit(//datos/repos/boveda/CLAUDE.md)",
+      "Edit(//datos/repos/boveda/CLAUDE.local.md)",
+      "Edit(//datos/repos/boveda/AGENTS.md)",
+      "Edit(//datos/repos/boveda/.claude/**)",
+      "Edit(//datos/repos/boveda/**/CLAUDE.md)",
+      "Edit(//datos/repos/boveda/**/CLAUDE.local.md)",
+      "Edit(//datos/repos/boveda/**/AGENTS.md)",
+      "Edit(//datos/repos/boveda/**/.claude/**)",
+      "Edit(//datos/repos/boveda/.git)",
+      "Edit(//datos/repos/boveda/**/.git)",
+      "Edit(//datos/repos/boveda/**/.git/**)",
+      "Edit(//datos/repos/boveda/.gitattributes)",
+      "Edit(//datos/repos/boveda/**/.gitattributes)",
+      "Edit(//datos/repos/boveda/.gitmodules)",
+      "Edit(//datos/repos/boveda/.obsidian/**)",
+      "Edit(//datos/repos/boveda/03 Resources/Memoria/**)"
     ],
     "ask": []
   }

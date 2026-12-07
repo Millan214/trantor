@@ -13,6 +13,11 @@ import {
 } from "./firma.js";
 import { CacheDeNonces } from "./nonces.js";
 import { listarProyectos } from "./proyectos.js";
+import { MAXIMO_PETICION, RUTA_TURNO, analizarPeticionDeTurno } from "./turno/protocolo.js";
+import type { PeticionDeTurno } from "./turno/protocolo.js";
+import type { SalidaDelTurno } from "./turno/orquestador.js";
+
+export type AtenderTurno = (peticion: PeticionDeTurno, senal: AbortSignal) => Promise<SalidaDelTurno>;
 
 export interface OpcionesDelServidor {
   clavePublica: KeyObject;
@@ -20,6 +25,7 @@ export interface OpcionesDelServidor {
   ahora?: () => number;
   limiteCuerpo?: number;
   topeNonces?: number;
+  turno?: AtenderTurno;
 }
 
 const VENTANA_MS = 30_000;
@@ -33,6 +39,7 @@ interface Estado {
   ahora: () => number;
   limiteCuerpo: number;
   nonces: CacheDeNonces;
+  turno: AtenderTurno | undefined;
 }
 
 function responder(respuesta: ServerResponse, codigo: number, cabeceras: Record<string, string> = {}): void {
@@ -45,9 +52,24 @@ interface Salida {
   json?: unknown;
 }
 
+interface Contexto {
+  cuerpo: Buffer;
+  senal: AbortSignal;
+}
+
 interface Ruta {
   metodo: string;
-  atender: (estado: Estado) => Promise<Salida>;
+  conCuerpo?: boolean;
+  atender: (estado: Estado, contexto: Contexto) => Promise<Salida>;
+}
+
+async function atenderTurno(estado: Estado, contexto: Contexto): Promise<Salida> {
+  if (contexto.cuerpo.length > MAXIMO_PETICION) return { codigo: 413 };
+  const peticion = analizarPeticionDeTurno(contexto.cuerpo);
+  if (peticion === null) return { codigo: 422 };
+  if (estado.turno === undefined) return { codigo: 503 };
+  const salida = await estado.turno(peticion, contexto.senal);
+  return salida.respuesta === undefined ? { codigo: salida.codigo } : { codigo: salida.codigo, json: salida.respuesta };
 }
 
 const RUTAS: ReadonlyMap<string, Ruta> = new Map([
@@ -62,6 +84,7 @@ const RUTAS: ReadonlyMap<string, Ruta> = new Map([
       },
     },
   ],
+  [RUTA_TURNO, { metodo: "POST", conCuerpo: true, atender: atenderTurno }],
 ]);
 
 function responderJson(respuesta: ServerResponse, codigo: number, datos: unknown): void {
@@ -154,11 +177,16 @@ async function atender(peticion: IncomingMessage, respuesta: ServerResponse, est
     responder(respuesta, 405, { allow: ruta.metodo });
     return;
   }
-  if (cuerpo.length > 0) {
+  if (ruta.conCuerpo !== true && cuerpo.length > 0) {
     responder(respuesta, 413);
     return;
   }
-  const salida = await ruta.atender(estado);
+  const controlador = new AbortController();
+  respuesta.on("close", () => {
+    if (!respuesta.writableFinished) controlador.abort();
+  });
+  const salida = await ruta.atender(estado, { cuerpo, senal: controlador.signal });
+  if (controlador.signal.aborted || respuesta.destroyed) return;
   if (salida.json === undefined) responder(respuesta, salida.codigo);
   else responderJson(respuesta, salida.codigo, salida.json);
 }
@@ -172,6 +200,7 @@ export function crearServidor(opciones: OpcionesDelServidor): Server {
     ahora,
     limiteCuerpo: opciones.limiteCuerpo ?? LIMITE_CUERPO,
     nonces: new CacheDeNonces(opciones.topeNonces ?? TOPE_NONCES, VENTANA_MS),
+    turno: opciones.turno,
   };
   return createServer({ requestTimeout: 10_000, headersTimeout: 5_000, maxHeaderSize: 8_192 }, (peticion, respuesta) => {
     atender(peticion, respuesta, estado).catch(() => {
