@@ -11,7 +11,21 @@ function montar(voz = vozFalsa(), proyecto: string | null = null) {
 }
 
 function boton(): HTMLButtonElement {
-  return screen.getByRole("button") as HTMLButtonElement;
+  const encontrado = document.querySelector("button.boton-hablar");
+  if (!(encontrado instanceof HTMLButtonElement)) throw new Error("no está el botón de hablar");
+  return encontrado;
+}
+
+function cuadro(): HTMLTextAreaElement {
+  return screen.getByRole("textbox", { name: "Escribe a Giskard" }) as HTMLTextAreaElement;
+}
+
+async function terminarConTranscripcion(voz: ReturnType<typeof vozFalsa>, texto: string) {
+  fireEvent.click(boton());
+  act(() => voz.servidor().alMensaje({ tipo: "estado", id: TURNO, estado: "transcribiendo" }));
+  expect(screen.getByRole("status").textContent).toBe("Pasando tu voz a texto…");
+  expect(boton().textContent).toBe("Transcribiendo…");
+  act(() => voz.servidor().alMensaje({ tipo: "transcripcion", id: TURNO, texto }));
 }
 
 async function empezar(voz = vozFalsa(), proyecto: string | null = null) {
@@ -155,6 +169,76 @@ describe("BotonHablar", () => {
     act(() => voz.servidor().alCerrar("perdida"));
     expect(screen.getByRole("status").textContent).toBe("Se ha perdido la conexión con el servidor.");
     expect(voz.microfono.parar).toHaveBeenCalled();
+  });
+
+  it("enseña lo transcrito como texto plano antes de la respuesta", async () => {
+    const { voz } = await empezar();
+    await terminarConTranscripcion(voz, "<img src=x onerror=alert(1)>Hola");
+    const dicho = screen.getByText((_contenido, elemento) => elemento?.classList.contains("transcripcion") === true);
+    expect(dicho.textContent).toBe("Has dicho: <img src=x onerror=alert(1)>Hola");
+    expect(document.querySelector("img")).toBeNull();
+    act(() => voz.servidor().alMensaje({ tipo: "estado", id: TURNO, estado: "pensando" }));
+    act(() => voz.servidor().alMensaje({ tipo: "respuesta", id: TURNO, texto: "Anotado" }));
+    expect(dicho.isConnected).toBe(true);
+    expect(screen.getByRole("region", { name: "Última respuesta" }).textContent).toContain("Anotado");
+  });
+
+  it("el cuadro de texto está cerrado al empezar y el botón Escribir lo abre y lo cierra", () => {
+    montar();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    const escribir = screen.getByRole("button", { name: "Escribir" });
+    expect(escribir.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(escribir);
+    expect(cuadro().maxLength).toBe(2000);
+    expect(escribir.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(escribir);
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  for (const codigo of ["sin-voz", "transcripcion-fallida", "sin-creditos", "tope-diario", "sin-transcriptor"] as const) {
+    it(`con ${codigo} abre el cuadro de texto`, async () => {
+      const { voz } = await empezar();
+      fireEvent.click(boton());
+      act(() => voz.servidor().alMensaje({ tipo: "error", id: TURNO, codigo, mensaje: "Escríbelo." }));
+      expect(cuadro()).toBeTruthy();
+    });
+  }
+
+  it("envía lo escrito con el proyecto, sin espacios sobrantes ni tabuladores, y vacía el cuadro", async () => {
+    const voz = vozFalsa();
+    montar(voz, "Casa");
+    fireEvent.click(screen.getByRole("button", { name: "Escribir" }));
+    const enviar = screen.getByRole("button", { name: "Enviar" }) as HTMLButtonElement;
+    expect(enviar.disabled).toBe(true);
+    fireEvent.change(cuadro(), { target: { value: "  compra\tpan\r\ny leche  " } });
+    expect(enviar.disabled).toBe(false);
+    fireEvent.click(enviar);
+    await waitFor(() => expect(voz.enviados()[0]).toEqual({ tipo: "texto", id: TURNO, proyecto: "Casa", texto: "compra pan\ny leche" }));
+    await waitFor(() => expect(cuadro().value).toBe(""));
+    expect(screen.getByRole("status").textContent).toBe("Giskard está pensando…");
+    expect(boton().disabled).toBe(true);
+    act(() => voz.servidor().alMensaje({ tipo: "respuesta", id: TURNO, texto: "Anotado" }));
+    expect(screen.getByRole("region", { name: "Última respuesta" }).textContent).toContain("Anotado");
+    expect(boton().disabled).toBe(false);
+  });
+
+  it("si no hay conexión al enviar lo escrito, lo dice y no borra el cuadro", async () => {
+    const voz = vozFalsa();
+    voz.conexion.abrir.mockRejectedValue(new Error("sin red"));
+    montar(voz);
+    fireEvent.click(screen.getByRole("button", { name: "Escribir" }));
+    fireEvent.change(cuadro(), { target: { value: "hola" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("No hay conexión con el servidor."));
+    expect(cuadro().value).toBe("hola");
+  });
+
+  it("no envía un texto solo de espacios", () => {
+    const voz = vozFalsa();
+    montar(voz);
+    fireEvent.click(screen.getByRole("button", { name: "Escribir" }));
+    fireEvent.change(cuadro(), { target: { value: "   " } });
+    expect((screen.getByRole("button", { name: "Enviar" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("al desmontarse suelta el micrófono y cierra el socket", async () => {
