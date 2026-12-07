@@ -29,7 +29,7 @@ Servidor, bóveda, repositorios, autenticación y secretos bien puestos desde el
 Botón de hablar, ElevenLabs para la voz, y el agente de Railway lee y escribe en la bóveda. Sin autoevolución.
 
 - [x] **F2.1** · tú · Confirmar el stack del servidor y de la interfaz. · 2026-12-06: confirmado Fastify con `@fastify/websocket` para el servidor web y React con Vite para la PWA; npm sin workspaces, un `package.json` por pieza, `node:test` en el servidor y Vitest en `web/`. `voice-glow` de libraries.dev, candidato para el botón de hablar.
-- [ ] **F2.2** · agentes · Crear la PWA con botón de hablar y selección de proyecto, servida tras Tailscale y con un token por dispositivo que caduca y se puede revocar. (RF2, RS3) · 2026-12-07, en curso: servidor web, PWA e imagen hechos y revisados en `feature/fase-2-2`; falta crear el servicio en Railway y comprobar lo de «Sin comprobar hasta Railway».
+- [x] **F2.2** · agentes · Crear la PWA con botón de hablar y selección de proyecto, servida tras Tailscale y con un token por dispositivo que caduca y se puede revocar. (RF2, RS3) · 2026-12-07: servicio `web` en Railway (`web.tail187df4.ts.net`, solo tailnet, serve hacia 127.0.0.1:8080, tailscaled con MTU 1200) con PWA instalable, emparejamiento por código, cookie por dispositivo revocable y audio por WebSocket probados desde el PC, Chrome en el móvil y la app instalada; firma Ed25519 hacia el agente comprobada.
 - [ ] **F2.3** · agentes · Conectar la transcripción de la voz. (RF2)
 - [ ] **F2.4** · agentes · Conectar ElevenLabs para la voz de salida. (RF3)
 - [ ] **F2.5** · agentes · Añadir la voz local de respaldo y el botón para elegir entre ElevenLabs y voz local. (RF3)
