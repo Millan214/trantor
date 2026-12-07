@@ -94,3 +94,11 @@ test("una ruta de /api sin identidad también lleva la CSP", async () => {
   assert.equal(respuesta.statusCode, 403);
   assert.equal(respuesta.headers["content-security-policy"], CSP);
 });
+
+test("la voz de salida no abre la CSP: ni blob:, ni data:, ni ElevenLabs", () => {
+  for (const origen of [ORIGEN, "http://localhost:5173"]) {
+    const csp = cabecerasDeSeguridad(origen)["content-security-policy"] ?? "";
+    assert.ok(csp.length > 0);
+    for (const prohibido of ["blob:", "data:", "elevenlabs", "media-src", "*"]) assert.equal(csp.toLowerCase().includes(prohibido), false, prohibido);
+  }
+});
