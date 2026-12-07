@@ -299,7 +299,7 @@ describe("BotonHablar con la voz de salida", () => {
     act(() => voz.servidor().alAudio(trozo));
     expect(voz.altavoz.agregar).toHaveBeenCalledWith(trozo);
     act(() => voz.servidor().alMensaje({ tipo: "voz-fin", id: TURNO, bytes: 2 }));
-    expect(voz.altavoz.terminar).toHaveBeenCalledWith(TURNO);
+    expect(voz.altavoz.terminar).toHaveBeenCalledWith(TURNO, 2);
     act(() => voz.sonido().alSonar(TURNO));
     expect(screen.getByRole("status").textContent).toBe("Giskard está hablando…");
     expect(boton().disabled).toBe(false);

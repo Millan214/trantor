@@ -92,7 +92,7 @@ describe("altavoz", () => {
     altavoz.empezar(TURNO);
     altavoz.agregar(bytes(1, 2));
     altavoz.agregar(bytes(3));
-    altavoz.terminar(TURNO);
+    altavoz.terminar(TURNO, 3);
     await pausa();
     const contexto = ContextoFalso.creados[0] as ContextoFalso;
     expect([...new Uint8Array(contexto.decodificados[0] as ArrayBuffer)]).toEqual([1, 2, 3]);
@@ -110,8 +110,8 @@ describe("altavoz", () => {
     altavoz.agregar(bytes(9));
     altavoz.empezar(TURNO);
     altavoz.agregar(bytes(1));
-    altavoz.terminar(OTRO);
-    altavoz.terminar(TURNO);
+    altavoz.terminar(OTRO, 1);
+    altavoz.terminar(TURNO, 1);
     await pausa();
     const contexto = ContextoFalso.creados[0] as ContextoFalso;
     expect(contexto.decodificados).toHaveLength(1);
@@ -124,7 +124,7 @@ describe("altavoz", () => {
     altavoz.empezar(TURNO);
     altavoz.agregar(new ArrayBuffer(1024 * 1024));
     altavoz.agregar(bytes(1));
-    altavoz.terminar(TURNO);
+    altavoz.terminar(TURNO, 1024 * 1024 + 1);
     await pausa();
     expect((ContextoFalso.creados[0] as ContextoFalso).decodificados).toHaveLength(0);
     expect(oyentes.alAcabar).toHaveBeenCalledWith(TURNO, false);
@@ -136,7 +136,7 @@ describe("altavoz", () => {
     altavoz.desbloquear();
     altavoz.empezar(TURNO);
     altavoz.agregar(bytes(1));
-    altavoz.terminar(TURNO);
+    altavoz.terminar(TURNO, 1);
     await pausa();
     expect(oyentes.alSonar).not.toHaveBeenCalled();
     expect(oyentes.alAcabar).toHaveBeenCalledWith(TURNO, false);
@@ -146,7 +146,7 @@ describe("altavoz", () => {
     const { altavoz, oyentes } = preparar();
     altavoz.empezar(TURNO);
     altavoz.agregar(bytes(1));
-    altavoz.terminar(TURNO);
+    altavoz.terminar(TURNO, 1);
     await pausa();
     expect(ContextoFalso.creados).toHaveLength(0);
     expect(oyentes.alAcabar).toHaveBeenCalledWith(TURNO, false);
@@ -157,7 +157,7 @@ describe("altavoz", () => {
     altavoz.desbloquear();
     altavoz.empezar(TURNO);
     altavoz.agregar(bytes(1));
-    altavoz.terminar(TURNO);
+    altavoz.terminar(TURNO, 1);
     await pausa();
     const contexto = ContextoFalso.creados[0] as ContextoFalso;
     const fuente = contexto.fuentes[1] as FuenteFalsa;
@@ -167,7 +167,7 @@ describe("altavoz", () => {
     expect(oyentes.alAcabar).not.toHaveBeenCalled();
     altavoz.empezar(OTRO);
     altavoz.agregar(bytes(2));
-    altavoz.terminar(OTRO);
+    altavoz.terminar(OTRO, 1);
     altavoz.callar();
     await pausa();
     expect(contexto.fuentes).toHaveLength(2);
@@ -179,7 +179,7 @@ describe("altavoz", () => {
     altavoz.desbloquear();
     altavoz.empezar(TURNO);
     altavoz.agregar(bytes(1));
-    altavoz.terminar(TURNO);
+    altavoz.terminar(TURNO, 1);
     await pausa();
     const fuente = (ContextoFalso.creados[0] as ContextoFalso).fuentes[1] as FuenteFalsa;
     altavoz.empezar(OTRO);
@@ -192,9 +192,23 @@ describe("altavoz", () => {
     altavoz.desbloquear();
     altavoz.empezar(TURNO);
     altavoz.agregar(bytes(1));
-    altavoz.terminar(TURNO);
+    altavoz.terminar(TURNO, 1);
     altavoz.callar();
     await pausa();
     expect(oyentes.alAcabar).toHaveBeenCalledWith(TURNO, false);
+  });
+
+  it("si los bytes recibidos no son los que anuncia el fin, no reproduce el audio cortado", async () => {
+    for (const anunciados of [2, 4, 0]) {
+      const { altavoz, oyentes } = preparar();
+      altavoz.desbloquear();
+      altavoz.empezar(TURNO);
+      altavoz.agregar(bytes(1, 2, 3));
+      altavoz.terminar(TURNO, anunciados);
+      await pausa();
+      expect((ContextoFalso.creados.at(-1) as ContextoFalso).decodificados).toHaveLength(0);
+      expect(oyentes.alSonar).not.toHaveBeenCalled();
+      expect(oyentes.alAcabar).toHaveBeenCalledWith(TURNO, false);
+    }
   });
 });

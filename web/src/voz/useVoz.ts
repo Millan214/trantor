@@ -107,7 +107,7 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
         return;
       }
       if (mensaje.tipo === "voz-fin") {
-        obtenerAltavoz().terminar(mensaje.id);
+        obtenerAltavoz().terminar(mensaje.id, mensaje.bytes);
         return;
       }
       vozEsperada.current = null;

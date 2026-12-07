@@ -9,7 +9,7 @@ export interface Altavoz {
   desbloquear: () => void;
   empezar: (id: string) => void;
   agregar: (trozo: ArrayBuffer) => void;
-  terminar: (id: string) => void;
+  terminar: (id: string, bytes: number) => void;
   callar: () => void;
 }
 
@@ -120,11 +120,11 @@ export function crearAltavoz(oyentes: OyentesDeAltavoz, opciones: OpcionesDeAlta
       }
       enCurso.trozos.push(new Uint8Array(trozo.slice(0)));
     },
-    terminar(id) {
+    terminar(id, anunciados) {
       const voz = enCurso;
       if (voz === null || voz.id !== id) return;
       enCurso = null;
-      if (voz.descartada || voz.bytes === 0) {
+      if (voz.descartada || voz.bytes === 0 || voz.bytes !== anunciados) {
         oyentes.alAcabar(id, false);
         return;
       }
