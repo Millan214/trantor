@@ -78,9 +78,15 @@ Cada decisión con su fecha y su porqué. Las de diseño importantes pasan antes
 
   Condición: la ACL de la tailnet solo permite `tcp:443` hacia `tag:giskard-web`, y se prueba desde el móvil que `http://<IP de Tailscale>:8080` no responde. Sin esa prueba, F2.2 no se cierra. Alternativas descartadas por ahora: correr `tailscaled` como root (va contra «sin root») o hacer de la persona un operador con `sudo` (no hay `sudo` en la imagen).
 
+- **2026-12-07. La voz se transcribe en el servidor web, por lotes y detrás de una interfaz `Transcriptor`; la voz de respaldo es `speechSynthesis` del navegador (F2.3, F2.5, RF2, RF3).** Decisión de la persona. La PWA sigue mandando el audio por el WebSocket de F2.2 y el servidor lo transcribe con su clave al soltar el botón. Nada de Scribe Realtime desde el navegador, Whisper ni Piper en Railway por ahora.
+  - **Porqué:** reutiliza lo que ya funciona, no abre la CSP, la clave no sale del servidor (RS4) y el servidor cuenta y limita el gasto (RS8). Tauri y el reloj la tienen sin cambios, y cambiar de proveedor no obliga a publicar clientes.
+  - **Proveedor:** se elige tras medir en la cuenta cuántos créditos gastan Scribe y Flash, porque las dos páginas de precios de ElevenLabs no cuadran. Si Scribe sale barato, Scribe por lotes con una clave propia y su tope de créditos. Si sale caro, Groq `whisper-large-v3-turbo` con retención cero, que es una cuenta nueva y decide la persona.
+  - **Condiciones:** el audio de voz sale a un tercero (aceptado por la persona al elegir esta opción); entrenamiento desactivado en «Data use» de ElevenLabs antes del uso real; no dictar secretos; el texto transcrito llega al agente como dato (RS9); un cuadro de texto en la PWA cuando falle la transcripción. El dictado del navegador (audio a Google) no se usa salvo que la persona lo pida.
+  - **Medido el 2026-12-07 en la cuenta (Starter):** Scribe v2 por lotes gastó 15 créditos por 52,8 s de audio (~17 créditos/min) y tardó 1,6 s; Flash v2.5 gastó 166 créditos por 831 caracteres (0,2 por carácter). Vale la lectura de `/pricing/api`, así que el proveedor es **Scribe por lotes** y Groq queda descartado por ahora. Con 30 000 créditos, 10 min de dictado al día gastan ~5 100 al mes y dejan para unas 14 respuestas de 300 caracteres al día.
+  - Análisis en `docs/decisiones/2026-12-07-voz-transcripcion-y-respaldo.md`.
+
 ## Pendientes
 
-- **Voz.** ¿Dónde corre la transcripción (propuesta: Whisper local)? ¿Qué motor local respalda a ElevenLabs (propuesta: Piper)?
 - **Dónde vive la pieza de fusión y redespliegue (RS2).** Propuesta: un repositorio aparte que Giskard no pueda modificar.
 - **Cómo escribe el agente en la bóveda (F2.6).** ¿La pieza de RS2 fusiona las notas del repositorio aparte sin preguntar, o el agente escribe directamente en `boveda` con las copias de RS7 como protección?
 - **Quién escribe la memoria en Railway (RF11, RS4, RS5, RS9).** Hay dos opciones:

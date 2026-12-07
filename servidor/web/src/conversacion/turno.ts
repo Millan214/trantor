@@ -12,7 +12,15 @@ export interface TurnoCompleto extends DatosDeTurno {
   duracionMs: number;
 }
 
-export type ManejadorDeTurno = (turno: TurnoCompleto, cancelacion: AbortSignal) => Promise<string>;
+export interface PeticionDeTurno {
+  id: string;
+  proyecto: string | null;
+  dispositivo: string;
+  texto: string;
+  origen: "voz" | "texto";
+}
+
+export type ManejadorDeTurno = (peticion: PeticionDeTurno, cancelacion: AbortSignal) => Promise<string>;
 
 export class Turno {
   private readonly trozos: Buffer[] = [];

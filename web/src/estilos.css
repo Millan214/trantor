@@ -258,6 +258,35 @@ select {
   overflow-wrap: anywhere;
 }
 
+.transcripcion {
+  width: 100%;
+  margin: 0;
+  color: var(--tenue);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cuadro-texto {
+  width: 100%;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.cuadro-texto textarea {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: 0.6rem;
+  padding: 0.6rem 0.8rem;
+  resize: vertical;
+}
+
+.cuadro-texto button {
+  justify-self: end;
+}
+
 .aura {
   position: relative;
   display: grid;
@@ -295,6 +324,7 @@ select {
 }
 
 .aura[data-fase="pensando"] .aura-anillo,
+.aura[data-fase="transcribiendo"] .aura-anillo,
 .aura[data-fase="enviando"] .aura-anillo {
   animation: respiracion 2.4s ease-in-out infinite;
 }

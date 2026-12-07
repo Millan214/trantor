@@ -70,6 +70,22 @@ describe("analizarMensajeServidor", () => {
     expect(analizarMensajeServidor(JSON.stringify({ tipo: "respuesta", id: TURNO, texto: "Hola" }))).toEqual({ tipo: "respuesta", id: TURNO, texto: "Hola" });
   });
 
+  it("acepta el estado transcribiendo y la transcripción como texto", () => {
+    expect(analizarMensajeServidor(JSON.stringify({ tipo: "estado", id: TURNO, estado: "transcribiendo" }))).toEqual({ tipo: "estado", id: TURNO, estado: "transcribiendo" });
+    expect(analizarMensajeServidor(JSON.stringify({ tipo: "transcripcion", id: TURNO, texto: "<b>hola</b>" }))).toEqual({ tipo: "transcripcion", id: TURNO, texto: "<b>hola</b>" });
+    expect(analizarMensajeServidor(JSON.stringify({ tipo: "transcripcion", id: TURNO, texto: 3 }))).toBeNull();
+    expect(analizarMensajeServidor(JSON.stringify({ tipo: "transcripcion", id: null, texto: "x" }))).toBeNull();
+  });
+
+  it("acepta los errores de transcripción con su mensaje propio", () => {
+    expect(analizarMensajeServidor(JSON.stringify({ tipo: "error", id: TURNO, codigo: "tope-diario", mensaje: "otro" }))).toEqual({
+      tipo: "error",
+      id: TURNO,
+      codigo: "tope-diario",
+      mensaje: "Hoy ya he transcrito todos los minutos permitidos. Escríbelo, por favor.",
+    });
+  });
+
   it("usa el mensaje de error de la tabla propia, no el que llega", () => {
     expect(analizarMensajeServidor(JSON.stringify({ tipo: "error", id: null, codigo: "silencio", mensaje: "<script>" }))).toEqual({
       tipo: "error",

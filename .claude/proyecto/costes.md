@@ -24,7 +24,7 @@ Precios de https://docs.railway.com/pricing/plans, consultados el 2026-12-05.
   - Estimación: 50–80 MB, unos 0,5–0,8 USD al mes. Es menos que los 80–120 MB de la especificación. La RAM real se mira en Railway.
   - **Medido en Railway el 2026-12-07** con `railway metrics`: 63 MB en reposo, 68 MB de media y 84 MB de máximo en la primera hora. Unos 0,7 USD al mes.
 - **Límite de gasto:** el límite de uso duro de Railway se configura antes de dejar nada encendido.
-- **ElevenLabs:** el plan de pago más barato, Starter, cuesta 6 USD al mes con 30 000 créditos; `eleven_flash_v2_5` gasta 0,5 por carácter por API. Al agotarse no hay excedente automático, y la voz local cubre. Detalle y cifras por comprobar en `docs/investigacion/2026-12-06-elevenlabs-voz-de-salida.md` (precios consultados el 2026-12-06).
+- **ElevenLabs:** el plan de pago más barato, Starter, cuesta 6 USD al mes con 30 000 créditos; `eleven_flash_v2_5` gasta 0,5 por carácter por API. Al agotarse no hay excedente automático, y la voz local cubre. Detalle y cifras por comprobar en `docs/investigacion/2026-12-06-elevenlabs-voz-de-salida.md` (precios consultados el 2026-12-06). Medido en la cuenta el 2026-12-07: Flash gasta 0,2 créditos por carácter (no 0,5) y Scribe v2 por lotes unos 17 créditos por minuto de audio; con 30 000 créditos caben 10 min de dictado al día y unas 14 respuestas de 300 caracteres.
 - **Whisper en Railway, si llegara:** con el modelo cargado todo el mes, `small` ocupa ~0,85–1,5 GB (8,5–15 USD/mes) y `medium` ~2,1 GB (~21 USD/mes). Ver `docs/investigacion/2026-12-06-transcripcion-de-voz.md`.
 - **Tokens:** el escaneo de seguridad y el modo consejo consumen tokens. El escaneo se limita a los cambios de cada rama.
 

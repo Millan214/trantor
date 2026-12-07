@@ -13,11 +13,12 @@ import type { Catalogo } from "./catalogo.js";
 import { RegistroDeConexiones } from "./conversacion/conexiones.js";
 import { manejadorProvisional } from "./conversacion/provisional.js";
 import { LIMITES_POR_DEFECTO, registrarConversacion } from "./conversacion/socket.js";
-import type { LimitesDeConversacion } from "./conversacion/socket.js";
+import type { LimitesDeConversacion, Transcripcion } from "./conversacion/socket.js";
 import type { ManejadorDeTurno } from "./conversacion/turno.js";
 import { CIERRES } from "./protocolo.js";
 import { codigoParaEstado, responderError } from "./errores.js";
 import { registrarRutaDeProyectos } from "./rutas/proyectos.js";
+import type { RegistroDeVoz } from "./voz/registro-voz.js";
 
 export type Aplicacion = FastifyInstance;
 
@@ -30,6 +31,8 @@ export interface OpcionesDeAplicacion {
   catalogo: Catalogo;
   ahora?: () => number;
   manejadorDeTurno?: ManejadorDeTurno;
+  transcripcion?: Transcripcion | null;
+  registroDeVoz?: RegistroDeVoz;
   limitesDeConversacion?: Partial<LimitesDeConversacion>;
   carpetaPublica?: string;
   registroDePeticiones?: Writable;
@@ -101,6 +104,8 @@ export async function crearAplicacion(opciones: OpcionesDeAplicacion): Promise<A
     catalogo: opciones.catalogo,
     conexiones,
     manejador: opciones.manejadorDeTurno ?? manejadorProvisional,
+    transcripcion: opciones.transcripcion ?? null,
+    registroDeVoz: opciones.registroDeVoz ?? (() => undefined),
     ahora,
     limites,
   });

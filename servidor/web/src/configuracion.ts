@@ -16,6 +16,12 @@ export interface Configuracion {
   usuarioTailscale: string;
   origenWeb: string;
   emparejamientoLibreHasta: number | null;
+  transcripcion: AjustesDeTranscripcion;
+}
+
+export interface AjustesDeTranscripcion {
+  clave: string | null;
+  minutosDiarios: number;
 }
 
 const ESCUCHA: Escucha = { direccion: "127.0.0.1", puerto: 8080 };
@@ -23,6 +29,10 @@ const MAXIMO_LIBRE_MS = 60 * 60_000;
 const URL_AGENTE = /^http:\/\/(?:[a-z][a-z0-9-]{0,62}\.railway\.internal|127\.0\.0\.1|localhost):([1-9]\d{0,4})$/;
 const ORIGEN = /^(?:https:\/\/[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63})+|http:\/\/(?:localhost|127\.0\.0\.1):[1-9]\d{0,4})$/;
 const FECHA = /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
+const CLAVE_STT = /^[A-Za-z0-9_-]{20,200}$/;
+const MINUTOS = /^[1-9]\d{0,2}$/;
+const MINUTOS_POR_DEFECTO = 10;
+const MAXIMO_MINUTOS = 120;
 const PROHIBIDAS = ["SECRETO_AGENTE", "CLAVE_PUBLICA_WEB", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "GH_TOKEN", "TS_AUTHKEY"];
 
 function obligatoria(entorno: Record<string, string | undefined>, variable: string, explicacion: string): string {
@@ -87,6 +97,19 @@ function leerLibre(entorno: Record<string, string | undefined>, ahora: number): 
   return hasta > ahora ? hasta : null;
 }
 
+function leerTranscripcion(entorno: Record<string, string | undefined>): AjustesDeTranscripcion {
+  const clave = entorno.CLAVE_ELEVENLABS_STT ?? "";
+  if (clave !== "" && !CLAVE_STT.test(clave)) {
+    throw new ErrorDeConfiguracion("CLAVE_ELEVENLABS_STT no es válida: debe tener de 20 a 200 caracteres A-Z, a-z, 0-9, _ o -, en una línea y sin comillas");
+  }
+  const texto = entorno.MINUTOS_STT_DIARIOS ?? "";
+  const minutos = texto === "" ? MINUTOS_POR_DEFECTO : Number(texto);
+  if (texto !== "" && (!MINUTOS.test(texto) || minutos > MAXIMO_MINUTOS)) {
+    throw new ErrorDeConfiguracion(`MINUTOS_STT_DIARIOS debe ser un número entero de 1 a ${MAXIMO_MINUTOS}`);
+  }
+  return { clave: clave === "" ? null : clave, minutosDiarios: minutos };
+}
+
 export function leerConfiguracion(entorno: Record<string, string | undefined>, ahora: number): Configuracion {
   comprobarProhibidas(entorno);
   return {
@@ -96,5 +119,6 @@ export function leerConfiguracion(entorno: Record<string, string | undefined>, a
     usuarioTailscale: leerUsuario(entorno),
     origenWeb: leerOrigen(entorno),
     emparejamientoLibreHasta: leerLibre(entorno, ahora),
+    transcripcion: leerTranscripcion(entorno),
   };
 }

@@ -11,9 +11,10 @@ CONTENEDOR="trantor-web-prueba-$$"
 VOLUMEN="trantor-web-prueba-$$"
 CLAVE_TS_FALSA="tskey-auth-kfalsa-QueNoDebeSalir0123"
 SECRETO_FALSO="secreto_falso_que_no_debe_salir-0123456789abcdef"
+CLAVE_STT_FALSA="sk_clave_stt_falsa_QueNoDebeSalir0123456789"
 NODE_WEB="node /opt/web/dist/web/src/principal.js"
 FALLOS=0
-unset TS_AUTHKEY TS_HOSTNAME EMPAREJAMIENTO_LIBRE_HASTA
+unset TS_AUTHKEY TS_HOSTNAME EMPAREJAMIENTO_LIBRE_HASTA CLAVE_ELEVENLABS_STT MINUTOS_STT_DIARIOS
 
 aprobar() { echo "ok    $1"; }
 suspender() { echo "FALLO $1"; FALLOS=$((FALLOS + 1)); }
@@ -94,7 +95,7 @@ rechaza_formato() {
   variable="$1"
   shift
   for malo in "$@"; do
-    salida="$(env "$variable=$malo" docker run --rm -e CLAVE_PRIVADA_WEB -e URL_AGENTE -e USUARIO_TAILSCALE -e TS_AUTHKEY -e TS_HOSTNAME -e EMPAREJAMIENTO_LIBRE_HASTA "$IMAGEN" 2>&1)"
+    salida="$(env "$variable=$malo" docker run --rm -e CLAVE_PRIVADA_WEB -e URL_AGENTE -e USUARIO_TAILSCALE -e TS_AUTHKEY -e TS_HOSTNAME -e EMPAREJAMIENTO_LIBRE_HASTA -e CLAVE_ELEVENLABS_STT -e MINUTOS_STT_DIARIOS "$IMAGEN" 2>&1)"
     codigo=$?
     if [ "$codigo" -eq 64 ] && menciona "$salida" "$variable" && ! menciona "$salida" zqxw; then
       aprobar "rechaza $variable mal formada sin enseñar su valor ($(printf '%s' "$malo" | tr '\n\t' '  '))"
@@ -111,6 +112,8 @@ rechaza_formato CLAVE_PRIVADA_WEB "zqxw zqxw" "zqxw" "zqxw$(printf 'A%.0s' $(seq
 rechaza_formato URL_AGENTE "https://zqxw.railway.internal:8090" "http://zqxw.example.com:8090" "http://zqxw.railway.internal:8090/ruta" "http://zqxw.railway.internal" "http://zqxw.railway.internal:0809" "http://Zqxw.railway.internal:8090" "http://zqxw.railway.internal:8090 "
 rechaza_formato USUARIO_TAILSCALE "zqxw zqxw" "zqxw@a.com,b@c.com" "zqxw" "@zqxw" "zqxw@" "zqxw@a@b"
 rechaza_formato EMPAREJAMIENTO_LIBRE_HASTA "zqxw" "2026-12-06 12:00 zqxw"
+rechaza_formato CLAVE_ELEVENLABS_STT "zqxw" "zqxw zqxw0123456789abcdefgh" "\"zqxw0123456789abcdefgh\"" "zqxw$(printf 'a%.0s' $(seq 200))" "$(printf 'zqxw0123456789abcdefgh\nzqxw')"
+rechaza_formato MINUTOS_STT_DIARIOS "zqxw" "0" "121" "1.5" "007" "-3"
 unset TS_AUTHKEY
 
 salida="$(docker run --rm --entrypoint id "$IMAGEN" -u)"
@@ -173,7 +176,7 @@ fi
 
 docker volume create "$VOLUMEN" >/dev/null
 docker run --rm -v "$VOLUMEN":/datos --entrypoint sh "$IMAGEN" -c 'mkdir -p /datos/web /datos/de-root && touch /datos/de-root/nota && chown -R root:root /datos && chmod 0777 /datos/web && ln -s /etc/passwd /datos/enlace' >/dev/null 2>&1
-if ! docker run -d --name "$CONTENEDOR" -e CLAVE_PRIVADA_WEB -e URL_AGENTE -e USUARIO_TAILSCALE -e TS_AUTHKEY="$CLAVE_TS_FALSA" -v "$VOLUMEN":/datos "$IMAGEN_FALSA" >/dev/null; then
+if ! docker run -d --name "$CONTENEDOR" -e CLAVE_PRIVADA_WEB -e URL_AGENTE -e USUARIO_TAILSCALE -e TS_AUTHKEY="$CLAVE_TS_FALSA" -e CLAVE_ELEVENLABS_STT="$CLAVE_STT_FALSA" -e MINUTOS_STT_DIARIOS=5 -v "$VOLUMEN":/datos "$IMAGEN_FALSA" >/dev/null; then
   echo "FALLO el contenedor con tailscale simulado no arranca"
   exit 1
 fi
@@ -225,8 +228,8 @@ fi
 
 pid_tailscaled="$(docker exec "$CONTENEDOR" sh -c 'for p in /proc/[0-9]*; do if tr "\0" " " < "$p/cmdline" 2>/dev/null | grep -q "^node -e .*createServer"; then basename "$p"; fi; done')"
 entorno_tailscaled="$(docker exec --user web "$CONTENEDOR" sh -c "tr '\0' '\n' < /proc/$pid_tailscaled/environ" 2>&1)"
-if contiene "$entorno_tailscaled" "NODE_ENV=production" && ! printf '%s\n' "$entorno_tailscaled" | grep -q -e '^CLAVE_PRIVADA_WEB=' -e '^TS_AUTHKEY='; then
-  aprobar "tailscaled arranca sin CLAVE_PRIVADA_WEB ni TS_AUTHKEY en su entorno"
+if contiene "$entorno_tailscaled" "NODE_ENV=production" && ! printf '%s\n' "$entorno_tailscaled" | grep -q -e '^CLAVE_PRIVADA_WEB=' -e '^TS_AUTHKEY=' -e '^CLAVE_ELEVENLABS_STT=' && ! menciona "$entorno_tailscaled" "$CLAVE_STT_FALSA"; then
+  aprobar "tailscaled arranca sin CLAVE_PRIVADA_WEB, TS_AUTHKEY ni CLAVE_ELEVENLABS_STT en su entorno"
 else
   suspender "entorno de tailscaled ($pid_tailscaled): $(printf '%s\n' "$entorno_tailscaled" | cut -d= -f1 | tr '\n' ' ')"
 fi
@@ -302,16 +305,22 @@ else
 fi
 
 lineas_de_orden="$(docker exec --user web "$CONTENEDOR" sh -c 'for p in /proc/[0-9]*; do tr "\0" " " < "$p/cmdline" 2>/dev/null; echo; done' 2>&1)"
-if menciona "$lineas_de_orden" "node /opt/web" && ! menciona "$lineas_de_orden" "$CLAVE_TS_FALSA" && ! menciona "$lineas_de_orden" "$CLAVE_PRIVADA_WEB"; then
-  aprobar "ninguna línea de órdenes lleva TS_AUTHKEY ni la clave privada"
+if menciona "$lineas_de_orden" "node /opt/web" && ! menciona "$lineas_de_orden" "$CLAVE_TS_FALSA" && ! menciona "$lineas_de_orden" "$CLAVE_PRIVADA_WEB" && ! menciona "$lineas_de_orden" "$CLAVE_STT_FALSA"; then
+  aprobar "ninguna línea de órdenes lleva TS_AUTHKEY, la clave privada ni CLAVE_ELEVENLABS_STT"
 else
   suspender "líneas de órdenes con claves: $lineas_de_orden"
 fi
 
-if docker logs "$CONTENEDOR" 2>&1 | grep -qF -e "$CLAVE_TS_FALSA" -e "$CLAVE_PRIVADA_WEB"; then
-  suspender "los registros enseñan TS_AUTHKEY o la clave privada"
+if docker logs "$CONTENEDOR" 2>&1 | grep -qF -e "$CLAVE_TS_FALSA" -e "$CLAVE_PRIVADA_WEB" -e "$CLAVE_STT_FALSA"; then
+  suspender "los registros enseñan TS_AUTHKEY, la clave privada o CLAVE_ELEVENLABS_STT"
 else
-  aprobar "los registros no enseñan TS_AUTHKEY ni la clave privada"
+  aprobar "los registros no enseñan TS_AUTHKEY, la clave privada ni CLAVE_ELEVENLABS_STT"
+fi
+
+if contiene "$entorno_node" "CLAVE_ELEVENLABS_STT=$CLAVE_STT_FALSA" && docker logs "$CONTENEDOR" 2>&1 | grep -qx "voz: transcripción activa"; then
+  aprobar "node recibe CLAVE_ELEVENLABS_STT y activa la transcripción"
+else
+  suspender "node sin CLAVE_ELEVENLABS_STT o sin «voz: transcripción activa»: $(docker logs "$CONTENEDOR" 2>&1 | grep '^voz:')"
 fi
 
 inicio="$(date +%s)"

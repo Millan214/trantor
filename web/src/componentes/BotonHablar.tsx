@@ -1,3 +1,4 @@
+import { CuadroDeTexto } from "./CuadroDeTexto";
 import { useVoz } from "../voz/useVoz";
 import type { DependenciasDeVoz } from "../voz/useVoz";
 import type { FaseDeVoz } from "../voz/maquina";
@@ -15,6 +16,7 @@ const ETIQUETAS: Readonly<Record<FaseDeVoz, string>> = {
   "pidiendo-permiso": "Abriendo el micrófono…",
   escuchando: "Terminar",
   enviando: "Enviando…",
+  transcribiendo: "Transcribiendo…",
   pensando: "Pensando…",
   error: "Hablar",
 };
@@ -24,13 +26,14 @@ const ESTADOS: Readonly<Record<Exclude<FaseDeVoz, "error">, string>> = {
   "pidiendo-permiso": "Pidiendo permiso para el micrófono…",
   escuchando: "Te escucho. Pulsa otra vez para terminar.",
   enviando: "Enviando el audio…",
+  transcribiendo: "Pasando tu voz a texto…",
   pensando: "Giskard está pensando…",
 };
 
 const ACTIVAS: ReadonlySet<FaseDeVoz> = new Set(["reposo", "escuchando", "error"]);
 
 export function BotonHablar({ proyecto, alSalir, comprobarSesion, alProyectoDesconocido, dependencias }: Propiedades) {
-  const { estado, pulsar } = useVoz({ proyecto, alSalir, comprobarSesion, alProyectoDesconocido, dependencias });
+  const { estado, pulsar, enviarTexto, alternarEscritura } = useVoz({ proyecto, alSalir, comprobarSesion, alProyectoDesconocido, dependencias });
   const escuchando = estado.fase === "escuchando";
   const anuncio = estado.fase === "error" ? (estado.error ?? "") : ESTADOS[estado.fase];
 
@@ -46,6 +49,11 @@ export function BotonHablar({ proyecto, alSalir, comprobarSesion, alProyectoDesc
       <p role="status" aria-live="polite" className={estado.fase === "error" ? "estado-voz error" : "estado-voz"}>
         {anuncio}
       </p>
+      <button type="button" className="secundario boton-escribir" aria-expanded={estado.escribir} onClick={alternarEscritura}>
+        Escribir
+      </button>
+      {estado.escribir && <CuadroDeTexto alEnviar={enviarTexto} ocupado={estado.fase !== "reposo" && estado.fase !== "error"} />}
+      {estado.transcripcion !== null && <p className="transcripcion">Has dicho: {estado.transcripcion}</p>}
       {estado.respuesta !== null && (
         <section className="respuesta" aria-labelledby="titulo-respuesta">
           <h2 id="titulo-respuesta">Última respuesta</h2>

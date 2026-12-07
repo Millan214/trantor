@@ -143,3 +143,36 @@ for (const variable of ["RAILWAY_ENVIRONMENT", "RAILWAY_ENVIRONMENT_NAME", "RAIL
     assert.deepEqual(leerConfiguracion(entorno, AHORA).escucha, { direccion: "127.0.0.1", puerto: 8080 });
   });
 }
+
+const CLAVE_STT = "sk_zqxw0123456789abcdefABCDEF_-";
+
+test("sin CLAVE_ELEVENLABS_STT arranca sin transcriptor y con 10 minutos diarios", () => {
+  assert.deepEqual(leerConfiguracion(BASE, AHORA).transcripcion, { clave: null, minutosDiarios: 10 });
+});
+
+test("con CLAVE_ELEVENLABS_STT y MINUTOS_STT_DIARIOS los lee", () => {
+  const configuracion = leerConfiguracion({ ...BASE, CLAVE_ELEVENLABS_STT: CLAVE_STT, MINUTOS_STT_DIARIOS: "25" }, AHORA);
+  assert.deepEqual(configuracion.transcripcion, { clave: CLAVE_STT, minutosDiarios: 25 });
+});
+
+for (const minutos of ["1", "120"]) {
+  test(`acepta MINUTOS_STT_DIARIOS ${minutos}`, () => {
+    assert.equal(leerConfiguracion({ ...BASE, MINUTOS_STT_DIARIOS: minutos }, AHORA).transcripcion.minutosDiarios, Number(minutos));
+  });
+}
+
+for (const minutos of ["0", "121", "1.5", "diez", "-3", "010", " 5"]) {
+  test(`rechaza MINUTOS_STT_DIARIOS ${JSON.stringify(minutos)}`, () => rechaza({ ...BASE, MINUTOS_STT_DIARIOS: minutos }, "MINUTOS_STT_DIARIOS"));
+}
+
+for (const [descripcion, mala] of [
+  ["corta", "zqxw12345"],
+  ["larga", `zqxw${"a".repeat(200)}`],
+  ["con espacios", "zqxw 0123456789abcdefgh"],
+  ["con salto de línea", `${CLAVE_STT}\n`],
+  ["con comillas", `"zqxw0123456789abcdefgh"`],
+] as [string, string][]) {
+  test(`una CLAVE_ELEVENLABS_STT ${descripcion} se rechaza sin enseñar su valor`, () => {
+    rechaza({ ...BASE, CLAVE_ELEVENLABS_STT: mala }, "CLAVE_ELEVENLABS_STT", "zqxw");
+  });
+}

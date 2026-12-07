@@ -5,7 +5,7 @@ Cita los requisitos por su código (RF3, RS5) en especificaciones, revisiones y 
 ## Funcionales
 
 - **RF1. Mismo asistente en la nube y en local.** Corre igual en Railway y en tu ordenador, con la misma bóveda como fuente de verdad.
-- **RF2. Entrada de voz.** Una PWA instalable con botón de hablar transcribe la voz y se la manda al agente indicando en qué proyecto estás: "guarda esta idea en el inbox" o "en este proyecto, haz esto".
+- **RF2. Entrada de voz.** Una PWA instalable con botón de hablar transcribe la voz y se la manda al agente indicando en qué proyecto estás: "guarda esta idea en el inbox" o "en este proyecto, haz esto". Si la transcripción falla o se acaban los créditos, un cuadro de texto permite escribir lo mismo.
 - **RF3. Salida de voz.** ElevenLabs como motor principal mientras queden créditos, y voz local de respaldo cuando se agoten. Un botón visible permite elegir y saber cuál está sonando.
 - **RF4. Escritorio.** Una app Tauri que carga la misma PWA y añade acceso acotado a carpetas locales y a git.
 - **RF5. Reloj.** App nativa mínima en Kotlin, como segunda parte de la app de Android, al final del proyecto.

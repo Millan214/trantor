@@ -9,7 +9,11 @@ import { CIERRES, LIMITES, MENSAJES_DE_ERROR, analizarMensajeCliente } from "../
 import type { CodigoDeErrorDeTurno, MensajeCliente, MensajeServidor } from "../protocolo.js";
 import type { Conexion, RegistroDeConexiones } from "./conexiones.js";
 import { Turno } from "./turno.js";
-import type { ManejadorDeTurno } from "./turno.js";
+import type { ManejadorDeTurno, PeticionDeTurno } from "./turno.js";
+import type { Reserva } from "../voz/cupo.js";
+import type { MotivoDeRechazo, RegistroDeVoz, UsoDeVoz } from "../voz/registro-voz.js";
+import { ErrorDeTranscripcion } from "../voz/transcriptor.js";
+import type { Transcriptor } from "../voz/transcriptor.js";
 
 export type LimitesDeConversacion = { [clave in keyof typeof LIMITES]: number } & {
   margenMs: number;
@@ -30,11 +34,23 @@ export const LIMITES_POR_DEFECTO: LimitesDeConversacion = {
   salidaMaxima: 256 * 1024,
 };
 
+export interface Cupo {
+  reservar(segundos: number, ahora: number): Promise<Reserva>;
+  hoy(ahora: number): number;
+}
+
+export interface Transcripcion {
+  transcriptor: Transcriptor;
+  cupo: Cupo;
+}
+
 export interface OpcionesDeConversacion {
   guardia: Guardia;
   catalogo: Catalogo;
   conexiones: RegistroDeConexiones;
   manejador: ManejadorDeTurno;
+  transcripcion: Transcripcion | null;
+  registroDeVoz: RegistroDeVoz;
   ahora: () => number;
   limites: LimitesDeConversacion;
 }
@@ -43,6 +59,16 @@ const INCUMPLE_LAS_NORMAS = 1008;
 const DEMASIADOS_DATOS = 1009;
 const FALLO_INTERNO = 1011;
 const ERRORES_DEL_CLIENTE: ReadonlySet<CodigoDeErrorDeTurno> = new Set(["mensaje-invalido", "sin-turno"]);
+const MINIMO_DE_VOZ_MS = 500;
+const BYTES_POR_SEGUNDO_MINIMOS = 16_000 / 8;
+
+class ErrorDeTurno extends Error {
+  constructor(readonly codigo: CodigoDeErrorDeTurno) {
+    super(codigo);
+  }
+}
+
+type ObtenerTexto = (señal: AbortSignal, vigente: () => boolean) => Promise<string>;
 
 function comoBuffer(datos: RawData): Buffer {
   if (Buffer.isBuffer(datos)) return datos;
@@ -55,7 +81,7 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
   const conexion: Conexion = { cerrar: (codigo) => socket.close(codigo) };
   let turno: Turno | null = null;
   let descartado: string | null = null;
-  let pensando = false;
+  let ocupado = false;
   let vivo = true;
   let pendientes = 0;
   let enCola = 0;
@@ -119,28 +145,33 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
     return false;
   }
 
-  async function empezar(mensaje: Extract<MensajeCliente, { tipo: "inicio" }>): Promise<void> {
-    if (turno !== null || pensando) {
-      fallar(mensaje.id, "turno-abierto");
-      return;
+  async function admitirTurno(id: string, proyecto: string | null, descartarSiFalta: boolean): Promise<boolean> {
+    if (turno !== null || ocupado) {
+      fallar(id, "turno-abierto");
+      return false;
     }
     if (!opciones.conexiones.permitirTurno(dispositivo.id, ahora())) {
-      fallar(mensaje.id, "demasiados-turnos");
-      return;
+      fallar(id, "demasiados-turnos");
+      return false;
     }
     let existe: boolean;
     try {
-      existe = await opciones.catalogo.existe(mensaje.proyecto);
+      existe = await opciones.catalogo.existe(proyecto);
     } catch {
-      fallar(mensaje.id, "interno");
-      return;
+      fallar(id, "interno");
+      return false;
     }
-    if (!abierto()) return;
+    if (!abierto()) return false;
     if (!existe) {
-      descartado = mensaje.id;
-      fallar(mensaje.id, "proyecto-desconocido");
-      return;
+      if (descartarSiFalta) descartado = id;
+      fallar(id, "proyecto-desconocido");
+      return false;
     }
+    return true;
+  }
+
+  async function empezar(mensaje: Extract<MensajeCliente, { tipo: "inicio" }>): Promise<void> {
+    if (!(await admitirTurno(mensaje.id, mensaje.proyecto, true))) return;
     const id = mensaje.id;
     descartado = null;
     turno = new Turno(
@@ -152,6 +183,11 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
     duracion = setTimeout(() => descartar(id, "demasiado-largo"), limites.duracionMs + limites.margenMs);
     vigilarSilencio(id);
     enviar({ tipo: "estado", id, estado: "recibiendo" });
+  }
+
+  async function recibirTexto(mensaje: Extract<MensajeCliente, { tipo: "texto" }>): Promise<void> {
+    if (!(await admitirTurno(mensaje.id, mensaje.proyecto, false))) return;
+    responder({ id: mensaje.id, proyecto: mensaje.proyecto, origen: "texto" }, async () => mensaje.texto);
   }
 
   function recibirAudio(trozo: Buffer): void {
@@ -167,23 +203,17 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
     vigilarSilencio(turno.id);
   }
 
-  function terminar(id: string): void {
-    if (turno === null || turno.id !== id) {
-      if (id === descartado) descartado = null;
-      else fallar(id, "sin-turno");
-      return;
-    }
-    const completo = turno.completar(ahora());
-    soltarTurno();
-    pensando = true;
+  function responder(datos: Pick<PeticionDeTurno, "id" | "proyecto" | "origen">, obtenerTexto: ObtenerTexto): void {
+    const { id } = datos;
+    ocupado = true;
     const control = new AbortController();
     enCurso = control;
-    enviar({ tipo: "estado", id, estado: "pensando" });
+    const vigente = (): boolean => enCurso === control;
     const acabar = (): boolean => {
-      if (enCurso !== control) return false;
+      if (!vigente()) return false;
       clearTimeout(plazo);
       enCurso = null;
-      pensando = false;
+      ocupado = false;
       return true;
     };
     plazo = setTimeout(() => {
@@ -192,15 +222,78 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
       fallar(id, "sin-respuesta");
     }, limites.pensarMs);
     Promise.resolve()
-      .then(() => opciones.manejador(completo, control.signal))
+      .then(() => obtenerTexto(control.signal, vigente))
+      .then((texto) => {
+        if (!vigente()) return null;
+        enviar({ tipo: "estado", id, estado: "pensando" });
+        return opciones.manejador({ ...datos, dispositivo: dispositivo.id, texto }, control.signal);
+      })
       .then(
-        (texto) => {
-          if (acabar()) enviar({ tipo: "respuesta", id, texto });
+        (respuesta) => {
+          if (respuesta !== null && acabar()) enviar({ tipo: "respuesta", id, texto: respuesta });
         },
-        () => {
-          if (acabar()) fallar(id, "interno");
+        (error: unknown) => {
+          if (acabar()) fallar(id, error instanceof ErrorDeTurno ? error.codigo : "interno");
         },
       );
+  }
+
+  function terminar(id: string): void {
+    if (turno === null || turno.id !== id) {
+      if (id === descartado) descartado = null;
+      else fallar(id, "sin-turno");
+      return;
+    }
+    const completo = turno.completar(ahora());
+    soltarTurno();
+    const transcripcion = opciones.transcripcion;
+    const segundos = Math.max(Math.ceil(completo.duracionMs / 1000), Math.ceil(completo.audio.length / BYTES_POR_SEGUNDO_MINIMOS));
+    const registrar = (evento: UsoDeVoz["evento"], motivo: MotivoDeRechazo | null, ms = 0): void => {
+      opciones.registroDeVoz({ evento, motivo, dispositivo: dispositivo.id, segundos, ms, hoy: transcripcion?.cupo.hoy(ahora()) ?? 0 });
+    };
+    const rechazar = (motivo: MotivoDeRechazo, codigo: CodigoDeErrorDeTurno): void => {
+      registrar("rechazada", motivo);
+      fallar(id, codigo);
+    };
+    if (completo.duracionMs < MINIMO_DE_VOZ_MS || completo.audio.length === 0) {
+      rechazar("sin-voz", "sin-voz");
+      return;
+    }
+    if (transcripcion === null) {
+      rechazar("sin-transcriptor", "sin-transcriptor");
+      return;
+    }
+    responder({ id, proyecto: completo.proyecto, origen: "voz" }, async (señal, vigente) => {
+      if (señal.aborted) {
+        registrar("rechazada", "cancelada");
+        throw new ErrorDeTurno("interno");
+      }
+      const reserva = await transcripcion.cupo.reservar(segundos, ahora());
+      if (reserva !== "ok") {
+        registrar("rechazada", reserva);
+        throw new ErrorDeTurno("tope-diario");
+      }
+      if (vigente()) enviar({ tipo: "estado", id, estado: "transcribiendo" });
+      const inicio = performance.now();
+      const transcurrido = (): number => Math.round(performance.now() - inicio);
+      let texto: string;
+      try {
+        texto = await transcripcion.transcriptor.transcribir(completo.audio, completo.formato, señal);
+      } catch (error) {
+        if (señal.aborted) registrar("rechazada", "cancelada", transcurrido());
+        else if (error instanceof ErrorDeTranscripcion) registrar("rechazada", error.fallo, transcurrido());
+        else registrar("rechazada", "interno", transcurrido());
+        if (error instanceof ErrorDeTranscripcion) throw new ErrorDeTurno(error.fallo === "sin-creditos" ? "sin-creditos" : "transcripcion-fallida");
+        throw error;
+      }
+      if (texto === "") {
+        registrar("rechazada", "sin-voz", transcurrido());
+        throw new ErrorDeTurno("sin-voz");
+      }
+      registrar("transcrita", null, transcurrido());
+      if (vigente()) enviar({ tipo: "transcripcion", id, texto });
+      return texto;
+    });
   }
 
   function cancelar(id: string): void {
@@ -221,6 +314,7 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
     }
     erroresSeguidos = 0;
     if (mensaje.tipo === "inicio") await empezar(mensaje);
+    else if (mensaje.tipo === "texto") await recibirTexto(mensaje);
     else if (mensaje.tipo === "fin") terminar(mensaje.id);
     else cancelar(mensaje.id);
   }

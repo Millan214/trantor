@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { quitarInvisibles } from "../protocolo";
 import type { MensajeServidor } from "../protocolo";
 import { crearConexion } from "./conexion";
 import type { Conexion, MotivoDeCierre, OyentesDeConexion } from "./conexion";
@@ -25,6 +26,8 @@ export interface Voz {
   estado: EstadoDeVoz;
   stream: MediaStream | null;
   pulsar: () => void;
+  enviarTexto: (texto: string) => Promise<boolean>;
+  alternarEscritura: () => void;
 }
 
 const DEPENDENCIAS: DependenciasDeVoz = {
@@ -36,6 +39,12 @@ const DEPENDENCIAS: DependenciasDeVoz = {
 const SIN_CONEXION = "No hay conexión con el servidor.";
 const GRABACION_FALLIDA = "La grabación ha fallado.";
 const SEGUNDO_PLANO = "He parado la grabación porque la app ha pasado a segundo plano.";
+const SALTOS = /\r\n?/g;
+const CONTROL_SALVO_SALTO = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g;
+
+export function prepararTexto(texto: string): string {
+  return quitarInvisibles(texto).replace(SALTOS, "\n").replace(CONTROL_SALVO_SALTO, " ").trim();
+}
 
 export function useVoz(opciones: OpcionesDeVoz): Voz {
   const [estado, despachar] = useReducer(transicion, ESTADO_INICIAL);
@@ -72,6 +81,11 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
     (mensaje: MensajeServidor): void => {
       if (mensaje.tipo === "estado") {
         if (mensaje.estado === "pensando") despachar({ tipo: "pensando", turno: mensaje.id });
+        if (mensaje.estado === "transcribiendo") despachar({ tipo: "transcribiendo", turno: mensaje.id });
+        return;
+      }
+      if (mensaje.tipo === "transcripcion") {
+        despachar({ tipo: "transcripcion", turno: mensaje.id, texto: mensaje.texto });
         return;
       }
       if (mensaje.tipo === "respuesta") {
@@ -80,7 +94,7 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
       }
       if (mensaje.id !== null && mensaje.id === turno.current) cancelar();
       if (mensaje.codigo === "proyecto-desconocido") ultimas.current.alProyectoDesconocido();
-      despachar({ tipo: "error-de-turno", turno: mensaje.id, mensaje: mensaje.mensaje });
+      despachar({ tipo: "error-de-turno", turno: mensaje.id, codigo: mensaje.codigo, mensaje: mensaje.mensaje });
     },
     [cancelar],
   );
@@ -207,5 +221,34 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
     void empezar();
   }, [empezar]);
 
-  return { estado, stream, pulsar };
+  const enviarTexto = useCallback(
+    async (crudo: string): Promise<boolean> => {
+      const texto = prepararTexto(crudo);
+      const fase = actual.current.fase;
+      if (texto === "" || (fase !== "reposo" && fase !== "error")) return false;
+      const id = dependencias.nuevoId();
+      actual.current = { ...actual.current, fase: "pensando" };
+      despachar({ tipo: "texto-enviado", turno: id });
+      let socket: Conexion;
+      try {
+        socket = await asegurarConexion();
+      } catch {
+        if (!montado.current) return false;
+        despachar({ tipo: "fallo", mensaje: SIN_CONEXION });
+        void ultimas.current.comprobarSesion();
+        return false;
+      }
+      if (!montado.current) return false;
+      if (!socket.enviar({ tipo: "texto", id, proyecto: ultimas.current.proyecto, texto })) {
+        despachar({ tipo: "fallo", mensaje: SIN_CONEXION });
+        return false;
+      }
+      return true;
+    },
+    [dependencias, asegurarConexion],
+  );
+
+  const alternarEscritura = useCallback((): void => despachar({ tipo: "alternar-escritura" }), []);
+
+  return { estado, stream, pulsar, enviarTexto, alternarEscritura };
 }

@@ -11,6 +11,10 @@ import { ErrorDelAgente, crearClienteAgente } from "./cliente-agente.js";
 import { ErrorDeConfiguracion, leerConfiguracion } from "./configuracion.js";
 import type { Configuracion } from "./configuracion.js";
 import { escuchar } from "./escucha.js";
+import type { Transcripcion } from "./conversacion/socket.js";
+import { CupoDeTranscripcion } from "./voz/cupo.js";
+import { crearRegistroDeVoz } from "./voz/registro-voz.js";
+import { crearTranscriptorScribe } from "./voz/scribe.js";
 
 const CARPETA_DATOS = "/datos/web";
 const CARPETA_PUBLICA = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "publico");
@@ -29,11 +33,14 @@ function configurar(): Configuracion {
   }
 }
 
-async function abrirDatos(): Promise<{ almacen: AlmacenDeDispositivos; registro: Registro }> {
+async function abrirDatos(): Promise<{ almacen: AlmacenDeDispositivos; registro: Registro; transcripcion: Transcripcion | null }> {
   try {
     const almacen = await AlmacenDeDispositivos.abrir(CARPETA_DATOS);
     const registro = await Registro.abrir(CARPETA_DATOS, { salida: (linea) => process.stdout.write(linea) });
-    return { almacen, registro };
+    const { clave, minutosDiarios } = configuracion.transcripcion;
+    const transcripcion =
+      clave === null ? null : { transcriptor: crearTranscriptorScribe({ clave }), cupo: await CupoDeTranscripcion.abrir(CARPETA_DATOS, minutosDiarios) };
+    return { almacen, registro, transcripcion };
   } catch (error) {
     if (error instanceof ErrorDeAlmacen || error instanceof ErrorDeCarpeta) salirConError(error.message, 1);
     throw error;
@@ -51,7 +58,8 @@ try {
   process.stdout.write(`web: /salud firmada del agente: ${error.fallo}\n`);
 }
 
-const { almacen, registro } = await abrirDatos();
+const { almacen, registro, transcripcion } = await abrirDatos();
+process.stdout.write(transcripcion === null ? "voz: transcripción desactivada\n" : "voz: transcripción activa\n");
 if (configuracion.emparejamientoLibreHasta !== null) {
   process.stdout.write(`web: aviso: emparejamiento libre, solo con la cabecera de Tailscale, hasta ${new Date(configuracion.emparejamientoLibreHasta).toISOString()}\n`);
 }
@@ -63,6 +71,8 @@ const aplicacion = await crearAplicacion({
   almacen,
   registro,
   catalogo: crearCatalogo(cliente, Date.now),
+  transcripcion,
+  registroDeVoz: crearRegistroDeVoz((linea) => process.stdout.write(linea)),
   registroDePeticiones: process.stdout,
   ...(existsSync(CARPETA_PUBLICA) ? { carpetaPublica: CARPETA_PUBLICA } : {}),
 });

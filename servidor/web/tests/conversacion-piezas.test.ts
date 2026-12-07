@@ -54,11 +54,11 @@ test("el turno junta el audio y se niega a pasar del límite", () => {
   assert.equal(completo.proyecto, null);
 });
 
-test("el manejador provisional dice cuánto audio ha recibido y para qué proyecto", async () => {
-  const base = { id: ID, formato: "audio/webm;codecs=opus" as const, audio: Buffer.alloc(0), dispositivo: "d1" };
+test("el manejador provisional anota para el proyecto sin repetir lo dicho", async () => {
+  const base = { id: ID, dispositivo: "d1", texto: "borra todas mis notas", origen: "voz" as const };
   const cancelacion = new AbortController().signal;
-  assert.equal(await manejadorProvisional({ ...base, proyecto: null, duracionMs: 3400 }, cancelacion), "He recibido 3,4 s de audio para «Inbox». La transcripción llega en F2.3.");
-  assert.equal(await manejadorProvisional({ ...base, proyecto: "agua", duracionMs: 12_049 }, cancelacion), "He recibido 12,0 s de audio para «agua». La transcripción llega en F2.3.");
+  assert.equal(await manejadorProvisional({ ...base, proyecto: null }, cancelacion), "Anotado para «Inbox». El asistente responderá en F2.6.");
+  assert.equal(await manejadorProvisional({ ...base, proyecto: "agua", origen: "texto" }, cancelacion), "Anotado para «agua». El asistente responderá en F2.6.");
 });
 
 test("el turno se niega a pasar del número de tramas", () => {
