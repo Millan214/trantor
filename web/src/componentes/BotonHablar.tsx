@@ -36,15 +36,13 @@ export function BotonHablar({ proyecto, alSalir, comprobarSesion, alProyectoDesc
 
   return (
     <section className="hablar" aria-label="Hablar con Giskard">
-      <button
-        type="button"
-        className={`boton-hablar fase-${estado.fase}`}
-        aria-pressed={escuchando}
-        disabled={!ACTIVAS.has(estado.fase)}
-        onClick={pulsar}
-      >
-        {ETIQUETAS[estado.fase]}
-      </button>
+      <div className="aura" data-fase={estado.fase}>
+        <span className="aura-anillo" aria-hidden="true" />
+        <span className="aura-anillo aura-anillo-segundo" aria-hidden="true" />
+        <button type="button" className="boton-hablar" aria-pressed={escuchando} disabled={!ACTIVAS.has(estado.fase)} onClick={pulsar}>
+          {ETIQUETAS[estado.fase]}
+        </button>
+      </div>
       <p role="status" aria-live="polite" className={estado.fase === "error" ? "estado-voz error" : "estado-voz"}>
         {anuncio}
       </p>

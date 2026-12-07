@@ -257,3 +257,87 @@ select {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.aura {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 14rem;
+  height: 14rem;
+}
+
+.aura .boton-hablar {
+  position: relative;
+  z-index: 1;
+  transition: background-color 200ms ease, transform 200ms ease;
+}
+
+.aura[data-fase="escuchando"] .boton-hablar {
+  transform: scale(1.04);
+}
+
+.aura-anillo {
+  position: absolute;
+  inset: 2rem;
+  border-radius: 50%;
+  border: 2px solid var(--acento);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.aura[data-fase="escuchando"] .aura-anillo {
+  border-color: var(--peligro);
+  animation: latido 1.6s ease-out infinite;
+}
+
+.aura[data-fase="escuchando"] .aura-anillo-segundo {
+  animation-delay: 0.8s;
+}
+
+.aura[data-fase="pensando"] .aura-anillo,
+.aura[data-fase="enviando"] .aura-anillo {
+  animation: respiracion 2.4s ease-in-out infinite;
+}
+
+@keyframes latido {
+  from {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  to {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+@keyframes respiracion {
+  0%,
+  100% {
+    transform: scale(1.05);
+    opacity: 0.25;
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: 0.6;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .aura[data-fase="escuchando"] .aura-anillo,
+  .aura[data-fase="pensando"] .aura-anillo,
+  .aura[data-fase="enviando"] .aura-anillo {
+    opacity: 0.7;
+    transform: scale(1.2);
+  }
+
+  .aura[data-fase="escuchando"] .boton-hablar {
+    transform: none;
+  }
+}
