@@ -1,11 +1,12 @@
-import { CIERRES, CODIGOS_DE_ERROR, ESTADOS, LIMITES, MENSAJES_DE_ERROR } from "../protocolo";
-import type { CodigoDeErrorDeTurno, Estado, MensajeCliente, MensajeServidor } from "../protocolo";
+import { CIERRES, CODIGOS_DE_ERROR, ESTADOS, FORMATO_DE_VOZ, LIMITES, MAXIMO_VOZ, MENSAJES_DE_ERROR, MOTIVOS_SIN_VOZ, TRAMA_DE_VOZ } from "../protocolo";
+import type { CodigoDeErrorDeTurno, Estado, MensajeCliente, MensajeServidor, MotivoSinVoz } from "../protocolo";
 
 export type MotivoDeCierre = "revocado" | "caducado" | "perdida";
 
 export interface OyentesDeConexion {
   alMensaje: (mensaje: MensajeServidor) => void;
   alCerrar: (motivo: MotivoDeCierre) => void;
+  alAudio: (trozo: ArrayBuffer) => void;
 }
 
 export interface Conexion {
@@ -45,10 +46,13 @@ export function analizarMensajeServidor(datos: unknown): MensajeServidor | null 
     return null;
   }
   if (typeof valor !== "object" || valor === null || Array.isArray(valor)) return null;
-  const { tipo, id, estado, texto, codigo } = valor as Record<string, unknown>;
+  const { tipo, id, estado, texto, codigo, formato, bytes, motivo } = valor as Record<string, unknown>;
   const idValido = typeof id === "string" && UUID.test(id);
   if (tipo === "estado" && idValido && ESTADOS.includes(estado as Estado)) return { tipo, id, estado: estado as Estado };
   if ((tipo === "respuesta" || tipo === "transcripcion") && idValido && typeof texto === "string") return { tipo, id, texto };
+  if (tipo === "voz" && idValido && formato === FORMATO_DE_VOZ) return { tipo, id, formato };
+  if (tipo === "voz-fin" && idValido && typeof bytes === "number" && Number.isSafeInteger(bytes) && bytes >= 0 && bytes <= MAXIMO_VOZ) return { tipo, id, bytes };
+  if (tipo === "voz-no" && idValido && MOTIVOS_SIN_VOZ.includes(motivo as MotivoSinVoz)) return { tipo, id, motivo: motivo as MotivoSinVoz };
   if (tipo === "error" && (idValido || id === null) && CODIGOS_DE_ERROR.includes(codigo as CodigoDeErrorDeTurno)) {
     const conocido = codigo as CodigoDeErrorDeTurno;
     return { tipo, id: id as string | null, codigo: conocido, mensaje: MENSAJES_DE_ERROR[conocido] };
@@ -73,6 +77,7 @@ export function crearConexion(oyentes: OyentesDeConexion, opciones: OpcionesDeCo
     if (abierto()) return Promise.resolve();
     if (apertura !== null) return apertura;
     const nuevo = new Socket(opciones.url ?? urlDelSocket(location));
+    nuevo.binaryType = "arraybuffer";
     socket = nuevo;
     apertura = new Promise<void>((resolver, rechazar) => {
       let abriose = false;
@@ -91,6 +96,10 @@ export function crearConexion(oyentes: OyentesDeConexion, opciones: OpcionesDeCo
       nuevo.onerror = () => undefined;
       nuevo.onmessage = (evento: MessageEvent) => {
         if (socket !== nuevo) return;
+        if (evento.data instanceof ArrayBuffer) {
+          if (evento.data.byteLength <= TRAMA_DE_VOZ) oyentes.alAudio(evento.data);
+          return;
+        }
         const mensaje = analizarMensajeServidor(evento.data);
         if (mensaje !== null) oyentes.alMensaje(mensaje);
       };

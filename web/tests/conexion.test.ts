@@ -16,6 +16,7 @@ class SocketFalso {
   onclose: ((evento: { code: number }) => void) | null = null;
   onerror: (() => void) | null = null;
   onmessage: ((evento: { data: unknown }) => void) | null = null;
+  binaryType = "blob";
   constructor(readonly url: string) {
     SocketFalso.ultimo = this;
   }
@@ -37,10 +38,13 @@ class SocketFalso {
   recibir(datos: unknown): void {
     this.onmessage?.({ data: typeof datos === "string" ? datos : JSON.stringify(datos) });
   }
+  recibirBinario(datos: ArrayBuffer): void {
+    this.onmessage?.({ data: datos });
+  }
 }
 
 function conectar() {
-  const oyentes = { alMensaje: vi.fn(), alCerrar: vi.fn() };
+  const oyentes = { alMensaje: vi.fn(), alCerrar: vi.fn(), alAudio: vi.fn() };
   const conexion = crearConexion(oyentes, { url: "wss://giskard.ejemplo.ts.net/ws", Socket: SocketFalso as unknown as typeof WebSocket });
   return { conexion, oyentes };
 }
@@ -95,6 +99,27 @@ describe("analizarMensajeServidor", () => {
     });
   });
 
+  it("acepta la cabecera, el fin y el aviso de la voz de salida", () => {
+    expect(analizarMensajeServidor(JSON.stringify({ tipo: "voz", id: TURNO, formato: "audio/mpeg" }))).toEqual({ tipo: "voz", id: TURNO, formato: "audio/mpeg" });
+    expect(analizarMensajeServidor(JSON.stringify({ tipo: "voz-fin", id: TURNO, bytes: 1234 }))).toEqual({ tipo: "voz-fin", id: TURNO, bytes: 1234 });
+    expect(analizarMensajeServidor(JSON.stringify({ tipo: "voz-no", id: TURNO, motivo: "tope-diario" }))).toEqual({ tipo: "voz-no", id: TURNO, motivo: "tope-diario" });
+  });
+
+  it("descarta la voz que no cumple el protocolo", () => {
+    for (const malo of [
+      { tipo: "voz", id: TURNO, formato: "audio/wav" },
+      { tipo: "voz", id: null, formato: "audio/mpeg" },
+      { tipo: "voz-fin", id: TURNO, bytes: -1 },
+      { tipo: "voz-fin", id: TURNO, bytes: 1.5 },
+      { tipo: "voz-fin", id: TURNO, bytes: 2 * 1024 * 1024 },
+      { tipo: "voz-fin", id: TURNO, bytes: "3" },
+      { tipo: "voz-no", id: TURNO, motivo: "inventado" },
+      { tipo: "voz-no", id: TURNO, motivo: "<b>" },
+    ]) {
+      expect(analizarMensajeServidor(JSON.stringify(malo))).toBeNull();
+    }
+  });
+
   it("descarta lo que no cumple el protocolo", () => {
     for (const malo of [
       "no es json",
@@ -145,6 +170,22 @@ describe("crearConexion", () => {
     socket.recibir({ tipo: "estado", id: TURNO, estado: "recibiendo" });
     socket.recibir("basura");
     expect(oyentes.alMensaje).toHaveBeenCalledTimes(1);
+  });
+
+  it("recibe el binario como ArrayBuffer y lo entrega como audio", async () => {
+    const { oyentes, socket } = await abierta();
+    expect(socket.binaryType).toBe("arraybuffer");
+    const trozo = new Uint8Array([1, 2, 3]).buffer;
+    socket.recibirBinario(trozo);
+    expect(oyentes.alAudio).toHaveBeenCalledWith(trozo);
+    expect(oyentes.alMensaje).not.toHaveBeenCalled();
+  });
+
+  it("descarta las tramas de audio de más de 16 KiB", async () => {
+    const { oyentes, socket } = await abierta();
+    socket.recibirBinario(new ArrayBuffer(16 * 1024 + 1));
+    socket.recibirBinario(new ArrayBuffer(16 * 1024));
+    expect(oyentes.alAudio).toHaveBeenCalledTimes(1);
   });
 
   it("traduce los cierres 4001 y 4002 y los demás a conexión perdida", async () => {
