@@ -116,10 +116,13 @@ Desde F2.2. El servidor está en `servidor/web/` (Fastify), la PWA en `web/` y l
   - WebSocket a través de `serve`: abre en unos 3,5 s. Un turno de 5,5 s de audio desde Chrome en el PC recibe la respuesta provisional (punto 4).
   - Emparejamiento del primer dispositivo y en modo de recuperación.
   - **Primer intento con `unix:`:** falló, porque `tailscaled` solo deja a root servir un socket Unix. Ver la decisión del 2026-12-07.
-- **Problema abierto con el móvil (Pixel 7, Android):**
-  - La primera carga y el emparejamiento funcionaron. Después, muchas conexiones del móvil no llegan, en Wi-Fi y en datos móviles: `tailscaled` registra `TLS handshake error … connection reset by peer`, y la ruta directa con el móvil cae a DERP cada minuto.
-  - En incógnito cargó una vez. Con datos móviles llegó a abrir el WebSocket, pero el audio no llegó.
-  - El PC, en la misma red de casa, funciona sin fallos. Pendiente de diagnosticar en el lado del móvil (app de Tailscale, informe de errores).
+- **MTU 1200 en `tailscaled` (2026-12-07).** Desde el Pixel 7, por Tailscale solo pasan paquetes de hasta unos 1248 bytes. Con 1280, el TLS del servidor no llegaba: ping y conexiones cortas iban, pero la página se quedaba en `ERR_TIMED_OUT`. Se vio con `adb` y Chrome remoto en el móvil. `arrancar-red.sh` arranca `tailscaled` con `TS_DEBUG_MTU=1200`, y desde entonces el móvil carga, se empareja y manda audio.
+- **Comprobado también el 2026-12-07:**
+  - El puerto 8080 no responde desde el PC, ni por nombre ni por IP de Tailscale (punto 2).
+  - Una cabecera `Tailscale-User-Login` falsa del cliente llega sustituida por la identidad real: `serve` la reemplaza (punto 1, para usuarios; los dispositivos etiquetados no se han probado).
+  - `trustProxy` está apagado y nada depende de `Host` ni de `X-Forwarded-*`: el origen sale de `ORIGEN_WEB` (punto 3).
+  - En el móvil: emparejamiento, aprobación desde otro dispositivo, WebSocket y audio en Chrome (punto 9, salvo la app instalada).
+  - RAM en Railway: 63 MB ahora, 68 MB de media y 84 MB de máximo en la primera hora (punto 10).
 - **Sin comprobar hasta Railway** (la lista de la especificación):
   1. Que `serve` borre las `Tailscale-User-*` del cliente y ponga las suyas, también al abrir el WebSocket, y no las ponga para dispositivos etiquetados.
   2. Que `http://<IP de Tailscale>:8080` no responda desde el móvil ni desde otro dispositivo de la tailnet: es la condición del riesgo aceptado del 2026-12-07. Hay que comprobarlo antes que la puerta de identidad.
