@@ -257,3 +257,103 @@ describe("BotonHablar", () => {
     expect(voz.conexion.cerrar).toHaveBeenCalled();
   });
 });
+
+describe("BotonHablar con la voz de salida", () => {
+  function responder(voz: ReturnType<typeof vozFalsa>) {
+    act(() => voz.servidor().alMensaje({ tipo: "estado", id: TURNO, estado: "pensando" }));
+    act(() => voz.servidor().alMensaje({ tipo: "respuesta", id: TURNO, texto: "Hola" }));
+  }
+
+  it("al pulsar desbloquea y calla el altavoz antes de esperar a nada", async () => {
+    const voz = vozFalsa();
+    montar(voz);
+    fireEvent.click(boton());
+    expect(voz.altavoz.desbloquear).toHaveBeenCalledTimes(1);
+    expect(voz.altavoz.callar).toHaveBeenCalledTimes(1);
+    expect(voz.conexion.abrir.mock.calls.length).toBeLessThanOrEqual(1);
+    const desbloqueo = voz.altavoz.desbloquear.mock.invocationCallOrder[0] ?? Infinity;
+    await waitFor(() => expect(voz.dependencias.abrirMicrofono).toHaveBeenCalled());
+    expect(desbloqueo).toBeLessThan(voz.conexion.abrir.mock.invocationCallOrder[0] ?? 0);
+    expect(desbloqueo).toBeLessThan((voz.dependencias.abrirMicrofono as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it("al enviar lo escrito desbloquea y calla el altavoz antes de esperar a nada", async () => {
+    const voz = vozFalsa();
+    montar(voz);
+    fireEvent.click(screen.getByRole("button", { name: "Escribir" }));
+    fireEvent.change(cuadro(), { target: { value: "hola" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    expect(voz.altavoz.desbloquear).toHaveBeenCalledTimes(1);
+    expect(voz.altavoz.callar).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(voz.enviados()[0]).toMatchObject({ tipo: "texto" }));
+    expect(voz.altavoz.desbloquear.mock.invocationCallOrder[0] ?? Infinity).toBeLessThan(voz.conexion.abrir.mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it("tras la respuesta, reproduce la voz y dice que Giskard está hablando hasta que acaba", async () => {
+    const { voz } = await empezar();
+    fireEvent.click(boton());
+    responder(voz);
+    act(() => voz.servidor().alMensaje({ tipo: "voz", id: TURNO, formato: "audio/mpeg" }));
+    expect(voz.altavoz.empezar).toHaveBeenCalledWith(TURNO);
+    const trozo = new Uint8Array([1, 2]).buffer;
+    act(() => voz.servidor().alAudio(trozo));
+    expect(voz.altavoz.agregar).toHaveBeenCalledWith(trozo);
+    act(() => voz.servidor().alMensaje({ tipo: "voz-fin", id: TURNO, bytes: 2 }));
+    expect(voz.altavoz.terminar).toHaveBeenCalledWith(TURNO);
+    act(() => voz.sonido().alSonar(TURNO));
+    expect(screen.getByRole("status").textContent).toBe("Giskard está hablando…");
+    expect(boton().disabled).toBe(false);
+    act(() => voz.sonido().alAcabar(TURNO, true));
+    expect(screen.getByRole("status").textContent).toBe("Pulsa para hablar.");
+    expect(document.querySelector(".aviso-voz")).toBeNull();
+  });
+
+  it("pulsar mientras habla calla la voz y empieza otro turno", async () => {
+    const { voz } = await empezar();
+    fireEvent.click(boton());
+    responder(voz);
+    act(() => voz.servidor().alMensaje({ tipo: "voz", id: TURNO, formato: "audio/mpeg" }));
+    act(() => voz.servidor().alMensaje({ tipo: "voz-fin", id: TURNO, bytes: 2 }));
+    act(() => voz.sonido().alSonar(TURNO));
+    const callados = voz.altavoz.callar.mock.calls.length;
+    fireEvent.click(boton());
+    expect(voz.altavoz.callar.mock.calls.length).toBe(callados + 1);
+    expect(screen.getByRole("status").textContent).not.toBe("Giskard está hablando…");
+    act(() => voz.servidor().alMensaje({ tipo: "voz-fin", id: TURNO, bytes: 2 }));
+    expect(voz.altavoz.terminar).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignora la voz de un turno que no es el de la última respuesta", async () => {
+    const { voz } = await empezar();
+    fireEvent.click(boton());
+    responder(voz);
+    act(() => voz.servidor().alMensaje({ tipo: "voz", id: "22222222-2222-4222-8222-222222222222", formato: "audio/mpeg" }));
+    expect(voz.altavoz.empezar).not.toHaveBeenCalled();
+  });
+
+  it("con voz-no enseña el aviso de su motivo como texto", async () => {
+    const { voz } = await empezar();
+    fireEvent.click(boton());
+    responder(voz);
+    act(() => voz.servidor().alMensaje({ tipo: "voz-no", id: TURNO, motivo: "sin-creditos" }));
+    expect(document.querySelector(".aviso-voz")?.textContent).toBe("Se han acabado los créditos de la voz. La respuesta está escrita.");
+    expect(screen.getByRole("region", { name: "Última respuesta" }).textContent).toContain("Hola");
+  });
+
+  it("si la voz no ha podido sonar, lo avisa", async () => {
+    const { voz } = await empezar();
+    fireEvent.click(boton());
+    responder(voz);
+    act(() => voz.servidor().alMensaje({ tipo: "voz", id: TURNO, formato: "audio/mpeg" }));
+    act(() => voz.servidor().alMensaje({ tipo: "voz-fin", id: TURNO, bytes: 2 }));
+    act(() => voz.sonido().alAcabar(TURNO, false));
+    expect(document.querySelector(".aviso-voz")?.textContent).toBe("No he podido leer la respuesta en voz alta.");
+  });
+
+  it("al desmontarse calla la voz", async () => {
+    const { voz, vista } = await empezar();
+    const callados = voz.altavoz.callar.mock.calls.length;
+    vista.unmount();
+    expect(voz.altavoz.callar.mock.calls.length).toBe(callados + 1);
+  });
+});

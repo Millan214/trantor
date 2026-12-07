@@ -13,7 +13,7 @@ const ESCUCHANDO: EventoDeVoz[] = [{ tipo: "pulsar" }, { tipo: "microfono-listo"
 
 describe("máquina de estados de la voz", () => {
   it("empieza en reposo y sin respuesta", () => {
-    expect(ESTADO_INICIAL).toEqual({ fase: "reposo", turno: null, respuesta: null, error: null, transcripcion: null, escribir: false });
+    expect(ESTADO_INICIAL).toEqual({ fase: "reposo", turno: null, respuesta: null, error: null, transcripcion: null, escribir: false, voz: "callada", turnoDeVoz: null, avisoDeVoz: null });
   });
 
   it("recorre el camino feliz: pedir permiso, escuchar, enviar, pensar y responder", () => {
@@ -28,6 +28,9 @@ describe("máquina de estados de la voz", () => {
       error: null,
       transcripcion: null,
       escribir: false,
+      voz: "callada",
+      turnoDeVoz: TURNO,
+      avisoDeVoz: null,
     });
   });
 
@@ -65,6 +68,9 @@ describe("máquina de estados de la voz", () => {
       error: "Silencio",
       transcripcion: null,
       escribir: false,
+      voz: "callada",
+      turnoDeVoz: null,
+      avisoDeVoz: null,
     });
     expect(recorrer(...ESCUCHANDO, { tipo: "pulsar" }, { tipo: "error-de-turno", turno: null, codigo: "interno", mensaje: "Mal" }).error).toBe("Mal");
   });
@@ -123,5 +129,54 @@ describe("máquina de estados de la voz", () => {
     expect(transicion(conError, { tipo: "texto-enviado", turno: OTRO }).fase).toBe("pensando");
     const escuchando = recorrer(...ESCUCHANDO);
     expect(transicion(escuchando, { tipo: "texto-enviado", turno: OTRO })).toBe(escuchando);
+  });
+
+  it("la voz de la última respuesta pasa de callada a preparando, hablando y otra vez callada", () => {
+    const respondido = recorrer(...ESCUCHANDO, { tipo: "pulsar" }, { tipo: "respuesta", turno: TURNO, texto: "Hola" });
+    expect(respondido).toMatchObject({ voz: "callada", turnoDeVoz: TURNO, avisoDeVoz: null });
+    const preparando = transicion(respondido, { tipo: "voz-preparada", turno: TURNO });
+    expect(preparando.voz).toBe("preparando");
+    const hablando = transicion(preparando, { tipo: "voz-suena", turno: TURNO });
+    expect(hablando.voz).toBe("hablando");
+    expect(transicion(hablando, { tipo: "voz-acabada", turno: TURNO, sonado: true })).toMatchObject({ voz: "callada", avisoDeVoz: null });
+  });
+
+  it("si la voz no se ha podido reproducir, lo avisa", () => {
+    const preparando = recorrer(...ESCUCHANDO, { tipo: "pulsar" }, { tipo: "respuesta", turno: TURNO, texto: "Hola" }, { tipo: "voz-preparada", turno: TURNO });
+    expect(transicion(preparando, { tipo: "voz-acabada", turno: TURNO, sonado: false })).toMatchObject({ voz: "callada", avisoDeVoz: "No he podido leer la respuesta en voz alta." });
+  });
+
+  it("voz-no deja la voz callada con el aviso de su motivo", () => {
+    const respondido = recorrer(...ESCUCHANDO, { tipo: "pulsar" }, { tipo: "respuesta", turno: TURNO, texto: "Hola" });
+    expect(transicion(respondido, { tipo: "voz-no", turno: TURNO, motivo: "tope-diario" })).toMatchObject({
+      voz: "callada",
+      avisoDeVoz: "Hoy ya he hablado todo lo permitido. La respuesta está escrita.",
+    });
+  });
+
+  it("ignora la voz de otro turno", () => {
+    const respondido = recorrer(...ESCUCHANDO, { tipo: "pulsar" }, { tipo: "respuesta", turno: TURNO, texto: "Hola" });
+    for (const evento of [
+      { tipo: "voz-preparada", turno: OTRO },
+      { tipo: "voz-suena", turno: OTRO },
+      { tipo: "voz-acabada", turno: OTRO, sonado: false },
+      { tipo: "voz-no", turno: OTRO, motivo: "fallida" },
+    ] as EventoDeVoz[]) {
+      expect(transicion(respondido, evento)).toBe(respondido);
+    }
+  });
+
+  it("pulsar o escribir otra vez calla la voz y borra el aviso", () => {
+    const hablando = recorrer(
+      ...ESCUCHANDO,
+      { tipo: "pulsar" },
+      { tipo: "respuesta", turno: TURNO, texto: "Hola" },
+      { tipo: "voz-preparada", turno: TURNO },
+      { tipo: "voz-suena", turno: TURNO },
+    );
+    expect(transicion(hablando, { tipo: "pulsar" })).toMatchObject({ voz: "callada", turnoDeVoz: null, avisoDeVoz: null });
+    expect(transicion(hablando, { tipo: "texto-enviado", turno: OTRO })).toMatchObject({ voz: "callada", turnoDeVoz: null });
+    const avisado = transicion(recorrer(...ESCUCHANDO, { tipo: "pulsar" }, { tipo: "respuesta", turno: TURNO, texto: "Hola" }), { tipo: "voz-no", turno: TURNO, motivo: "fallida" });
+    expect(transicion(avisado, { tipo: "pulsar" }).avisoDeVoz).toBeNull();
   });
 });
