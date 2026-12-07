@@ -68,6 +68,10 @@ export const AVISOS_SIN_VOZ: Readonly<Record<MotivoSinVoz, string>> = {
   "sin-sintetizador": "La voz de salida no está activada.",
 };
 
+export const PREFERENCIAS_DE_VOZ = ["elevenlabs", "local", "callada"] as const;
+
+export type PreferenciaDeVoz = (typeof PREFERENCIAS_DE_VOZ)[number];
+
 export const MAXIMO_PROYECTO = 60;
 export const MAXIMO_TEXTO = 2000;
 const MAXIMO_MENSAJE = 8192;
@@ -77,10 +81,10 @@ const INVISIBLES = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ud800-\udfff]
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type MensajeCliente =
-  | { tipo: "inicio"; id: string; proyecto: string | null; formato: Formato }
+  | { tipo: "inicio"; id: string; proyecto: string | null; formato: Formato; voz?: PreferenciaDeVoz }
   | { tipo: "fin"; id: string }
   | { tipo: "cancelar"; id: string }
-  | { tipo: "texto"; id: string; proyecto: string | null; texto: string };
+  | { tipo: "texto"; id: string; proyecto: string | null; texto: string; voz?: PreferenciaDeVoz };
 
 export type MensajeServidor =
   | { tipo: "estado"; id: string; estado: Estado }
@@ -96,6 +100,10 @@ function proyectoValido(proyecto: unknown): proyecto is string | null {
   if (typeof proyecto !== "string") return false;
   const largo = Array.from(proyecto).length;
   return largo > 0 && largo <= MAXIMO_PROYECTO;
+}
+
+function preferenciaValida(voz: unknown): voz is PreferenciaDeVoz {
+  return PREFERENCIAS_DE_VOZ.some((valida) => valida === voz);
 }
 
 function formatoValido(formato: unknown): formato is Formato {
@@ -122,16 +130,70 @@ export function analizarMensajeCliente(texto: string): MensajeCliente | null {
   }
   if (typeof datos !== "object" || datos === null || Array.isArray(datos)) return null;
   const mensaje = datos as Record<string, unknown>;
-  const claves = Object.keys(mensaje).sort().join(",");
-  const { tipo, id, proyecto, formato, texto: contenido } = mensaje;
+  const { tipo, id, proyecto, formato, texto: contenido, voz } = mensaje;
   if (typeof id !== "string" || !UUID.test(id)) return null;
-  if ((tipo === "fin" || tipo === "cancelar") && claves === "id,tipo") return { tipo, id };
+  const conVoz = "voz" in mensaje;
+  if (conVoz && !preferenciaValida(voz)) return null;
+  const preferencia = conVoz ? { voz: voz as PreferenciaDeVoz } : {};
+  const claves = Object.keys(mensaje)
+    .filter((clave) => clave !== "voz")
+    .sort()
+    .join(",");
+  if ((tipo === "fin" || tipo === "cancelar") && !conVoz && claves === "id,tipo") return { tipo, id };
   if (tipo === "inicio" && claves === "formato,id,proyecto,tipo" && proyectoValido(proyecto) && formatoValido(formato)) {
-    return { tipo, id, proyecto, formato };
+    return { tipo, id, proyecto, formato, ...preferencia };
   }
   const normalizado = typeof contenido === "string" && !HAY_INVISIBLES.test(contenido) ? contenido.normalize("NFC") : contenido;
   if (tipo === "texto" && claves === "id,proyecto,texto,tipo" && proyectoValido(proyecto) && textoValido(normalizado)) {
-    return { tipo, id, proyecto, texto: normalizado };
+    return { tipo, id, proyecto, texto: normalizado, ...preferencia };
   }
   return null;
+}
+
+export const MAXIMO_HABLADO = 600;
+
+const CONTROLES = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/gu;
+const ENLACE = /!?\[([^\]]*)\]\([^)]*\)/gu;
+const TITULO = /^[ \t]*#{1,6}[ \t]+/gmu;
+const CITA = /^[ \t]*(?:>[ \t]?)+/gmu;
+const VINETA = /^[ \t]*[-*+][ \t]+/gmu;
+const MARCAS = /[*_`~]+/gu;
+const ESPACIOS = /\s+/gu;
+const FIN_DE_FRASE = /[.!?…]/u;
+
+export function largoParaVoz(texto: string): number {
+  return Math.max(Array.from(texto).length, texto.length);
+}
+
+function prefijo(texto: string, maximo: number): string {
+  let resultado = "";
+  for (const caracter of texto) {
+    if (largoParaVoz(resultado + caracter) > maximo) break;
+    resultado += caracter;
+  }
+  return resultado;
+}
+
+function cortar(texto: string, maximo: number): string {
+  if (largoParaVoz(texto) <= maximo) return texto;
+  const corte = prefijo(texto, maximo);
+  const siguiente = texto.slice(corte.length, corte.length + 1);
+  for (let indice = corte.length - 1; indice > 0; indice -= 1) {
+    if (FIN_DE_FRASE.test(corte[indice] ?? "")) return corte.slice(0, indice + 1);
+  }
+  if (siguiente === " ") return corte;
+  const espacio = corte.lastIndexOf(" ");
+  return espacio > 0 ? corte.slice(0, espacio) : corte;
+}
+
+export function prepararTextoParaVoz(texto: string, maximo = MAXIMO_HABLADO): string {
+  const limpio = quitarInvisibles(texto.replace(/\r\n?/gu, "\n").replace(CONTROLES, " "))
+    .replace(ENLACE, "$1")
+    .replace(TITULO, "")
+    .replace(CITA, "")
+    .replace(VINETA, "")
+    .replace(MARCAS, "")
+    .replace(ESPACIOS, " ")
+    .trim();
+  return cortar(limpio, maximo).trim();
 }

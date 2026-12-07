@@ -681,3 +681,34 @@ test("si falla el disco al caducar en un latido, el socket se cierra y el proces
   entorno.reloj.ahora = INICIO + INACTIVIDAD_MS;
   assert.equal(await cerrado, 1011);
 });
+
+test("un turno de voz con la preferencia local no recibe voz-no aunque no haya sintetizador", async () => {
+  await preparar();
+  const socket = await abrir();
+  const leer = lector(socket);
+  inicio(socket, { voz: "local" });
+  assert.deepEqual(await leer(), { tipo: "estado", id: ID, estado: "recibiendo" });
+  socket.send(Buffer.from("hola"));
+  fin(socket, ID, 2300);
+  assert.deepEqual(await leer(), { tipo: "estado", id: ID, estado: "transcribiendo" });
+  assert.deepEqual(await leer(), { tipo: "transcripcion", id: ID, texto: "dicho hola" });
+  assert.deepEqual(await leer(), { tipo: "estado", id: ID, estado: "pensando" });
+  assert.deepEqual(await leer(), { tipo: "respuesta", id: ID, texto: "recibido dicho hola" });
+  escribir(socket, { id: OTRO });
+  assert.deepEqual(await leer(), { tipo: "estado", id: OTRO, estado: "pensando" });
+});
+
+test("un turno de voz sin preferencia sigue recibiendo voz-no si no hay sintetizador", async () => {
+  await preparar();
+  const socket = await abrir();
+  const leer = lector(socket);
+  inicio(socket);
+  assert.deepEqual(await leer(), { tipo: "estado", id: ID, estado: "recibiendo" });
+  socket.send(Buffer.from("hola"));
+  fin(socket, ID, 2300);
+  await leer();
+  await leer();
+  await leer();
+  assert.deepEqual(await leer(), { tipo: "respuesta", id: ID, texto: "recibido dicho hola" });
+  assert.deepEqual(await leer(), { tipo: "voz-no", id: ID, motivo: "sin-sintetizador" });
+});

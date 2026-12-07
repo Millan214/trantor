@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { largoParaVoz, prepararTextoParaVoz } from "../src/voz/texto-hablado.js";
+import { MAXIMO_HABLADO, largoParaVoz, prepararTextoParaVoz } from "../src/protocolo.js";
 
 test("deja igual un texto corto y limpio", () => {
   assert.equal(prepararTextoParaVoz("Hola, ¿qué tal?"), "Hola, ¿qué tal?");
@@ -46,4 +46,8 @@ test("un texto que solo tiene marcas o espacios queda vacío", () => {
 
 test("por defecto el máximo es 600", () => {
   assert.ok(largoParaVoz(prepararTextoParaVoz("palabra ".repeat(200))) <= 600);
+});
+
+test("el máximo hablado vive en el protocolo para que la PWA limpie igual", () => {
+  assert.equal(MAXIMO_HABLADO, 600);
 });

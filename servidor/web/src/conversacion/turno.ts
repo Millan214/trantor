@@ -1,10 +1,11 @@
-import type { Formato } from "../protocolo.js";
+import type { Formato, PreferenciaDeVoz } from "../protocolo.js";
 
 export interface DatosDeTurno {
   id: string;
   proyecto: string | null;
   formato: Formato;
   dispositivo: string;
+  voz: PreferenciaDeVoz;
 }
 
 export interface TurnoCompleto extends DatosDeTurno {

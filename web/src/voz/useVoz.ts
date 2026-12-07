@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { quitarInvisibles } from "../protocolo";
-import type { MensajeServidor } from "../protocolo";
+import type { MensajeServidor, MotivoSinVoz, PreferenciaDeVoz } from "../protocolo";
 import { crearAltavoz } from "./altavoz";
 import type { Altavoz, OyentesDeAltavoz } from "./altavoz";
 import { crearConexion } from "./conexion";
@@ -9,12 +9,16 @@ import { ErrorDeMicrofono, MENSAJES_DE_MICROFONO, abrirMicrofono } from "./graba
 import type { Microfono, MotivoDeFin } from "./grabadora";
 import { ESTADO_INICIAL, transicion } from "./maquina";
 import type { EstadoDeVoz } from "./maquina";
+import { guardarPreferencia, leerPreferencia } from "./preferencia";
+import { crearVozLocal } from "./vozLocal";
+import type { OyentesDeVozLocal, VozLocal } from "./vozLocal";
 
 export interface DependenciasDeVoz {
   abrirMicrofono: () => Promise<Microfono>;
   crearConexion: (oyentes: OyentesDeConexion) => Conexion;
   nuevoId: () => string;
   crearAltavoz: (oyentes: OyentesDeAltavoz) => Altavoz;
+  crearVozLocal: (oyentes: OyentesDeVozLocal) => VozLocal;
 }
 
 export interface OpcionesDeVoz {
@@ -31,6 +35,10 @@ export interface Voz {
   pulsar: () => void;
   enviarTexto: (texto: string) => Promise<boolean>;
   alternarEscritura: () => void;
+  preferencia: PreferenciaDeVoz;
+  vozLocalDisponible: boolean;
+  elegirVoz: (preferencia: PreferenciaDeVoz) => void;
+  callar: () => void;
 }
 
 const DEPENDENCIAS: DependenciasDeVoz = {
@@ -38,6 +46,7 @@ const DEPENDENCIAS: DependenciasDeVoz = {
   crearConexion: (oyentes) => crearConexion(oyentes),
   nuevoId: () => crypto.randomUUID(),
   crearAltavoz: (oyentes) => crearAltavoz(oyentes),
+  crearVozLocal: (oyentes) => crearVozLocal(oyentes),
 };
 
 const SIN_CONEXION = "No hay conexión con el servidor.";
@@ -53,6 +62,8 @@ export function prepararTexto(texto: string): string {
 export function useVoz(opciones: OpcionesDeVoz): Voz {
   const [estado, despachar] = useReducer(transicion, ESTADO_INICIAL);
   const [stream, setStream] = useState<MediaStream | null>(null);
+  const [preferencia, setPreferencia] = useState<PreferenciaDeVoz>(() => leerPreferencia());
+  const [vozLocalDisponible, setVozLocalDisponible] = useState(false);
   const dependencias = useRef(opciones.dependencias ?? DEPENDENCIAS).current;
   const ultimas = useRef(opciones);
   const actual = useRef(estado);
@@ -62,11 +73,46 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
   const montado = useRef(true);
   const altavoz = useRef<Altavoz | null>(null);
   const vozEsperada = useRef<string | null>(null);
+  const vozLocal = useRef<VozLocal | null>(null);
+  const preferida = useRef(preferencia);
+  const enviada = useRef<{ id: string; preferencia: PreferenciaDeVoz } | null>(null);
+  const pendiente = useRef<{ id: string; texto: string; preferencia: PreferenciaDeVoz } | null>(null);
 
   useEffect(() => {
     ultimas.current = opciones;
     actual.current = estado;
   });
+
+  useEffect(() => {
+    const propia = dependencias.crearVozLocal({
+      alSonar: (id) => despachar({ tipo: "voz-suena", turno: id, fuente: "local" }),
+      alAcabar: (id, sonado) => despachar({ tipo: "voz-acabada", turno: id, sonado, fuente: "local" }),
+      alCambiarDisponible: (disponible) => setVozLocalDisponible(disponible),
+    });
+    vozLocal.current = propia;
+    setVozLocalDisponible(propia.disponible());
+    return () => {
+      if (vozLocal.current === propia) vozLocal.current = null;
+      propia.soltar();
+    };
+  }, [dependencias]);
+
+  const decirEnLocal = useCallback((id: string, texto: string, motivo: MotivoSinVoz | null): boolean => {
+    const propia = vozLocal.current;
+    if (propia === null || !propia.disponible() || !propia.decir(id, texto)) return false;
+    despachar({ tipo: "voz-local", turno: id, motivo });
+    return true;
+  }, []);
+
+  const respaldar = useCallback(
+    (id: string, motivo: MotivoSinVoz): boolean => {
+      const turnoPendiente = pendiente.current;
+      if (turnoPendiente === null || turnoPendiente.id !== id || turnoPendiente.preferencia !== "elevenlabs") return false;
+      pendiente.current = null;
+      return decirEnLocal(id, turnoPendiente.texto, motivo);
+    },
+    [decirEnLocal],
+  );
 
   const soltar = useCallback((): { id: string | null; anterior: Microfono | null } => {
     const id = turno.current;
@@ -85,18 +131,42 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
 
   const obtenerAltavoz = useCallback((): Altavoz => {
     altavoz.current ??= dependencias.crearAltavoz({
-      alSonar: (id) => despachar({ tipo: "voz-suena", turno: id }),
-      alAcabar: (id, sonado) => despachar({ tipo: "voz-acabada", turno: id, sonado }),
+      alSonar: (id) => despachar({ tipo: "voz-suena", turno: id, fuente: "elevenlabs" }),
+      alAcabar: (id, sonado) => {
+        if (!sonado && respaldar(id, "fallida")) return;
+        despachar({ tipo: "voz-acabada", turno: id, sonado, fuente: "elevenlabs" });
+      },
     });
     return altavoz.current;
-  }, [dependencias]);
+  }, [dependencias, respaldar]);
 
   const prepararVoz = useCallback((): void => {
     vozEsperada.current = null;
+    pendiente.current = null;
     const propio = obtenerAltavoz();
     propio.desbloquear();
     propio.callar();
+    vozLocal.current?.callar();
+    vozLocal.current?.desbloquear();
   }, [obtenerAltavoz]);
+
+  const callar = useCallback((): void => {
+    vozEsperada.current = null;
+    pendiente.current = null;
+    altavoz.current?.callar();
+    vozLocal.current?.callar();
+    despachar({ tipo: "callar" });
+  }, []);
+
+  const elegirVoz = useCallback(
+    (nueva: PreferenciaDeVoz): void => {
+      preferida.current = nueva;
+      setPreferencia(nueva);
+      guardarPreferencia(nueva);
+      if (nueva === "callada") callar();
+    },
+    [callar],
+  );
 
   const atenderVoz = useCallback(
     (mensaje: Extract<MensajeServidor, { tipo: "voz" | "voz-fin" | "voz-no" }>): void => {
@@ -112,9 +182,24 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
       }
       vozEsperada.current = null;
       altavoz.current?.callar();
+      if (respaldar(mensaje.id, mensaje.motivo)) return;
       despachar({ tipo: "voz-no", turno: mensaje.id, motivo: mensaje.motivo });
     },
-    [obtenerAltavoz],
+    [obtenerAltavoz, respaldar],
+  );
+
+  const atenderRespuesta = useCallback(
+    (id: string, texto: string): void => {
+      const delTurno = enviada.current?.id === id ? enviada.current.preferencia : preferida.current;
+      const elegida = preferida.current === "elevenlabs" ? delTurno : preferida.current;
+      const vigente = actual.current.turno === id;
+      vozEsperada.current = elegida === "elevenlabs" ? id : null;
+      pendiente.current = { id, texto, preferencia: elegida };
+      despachar({ tipo: "respuesta", turno: id, texto });
+      if (elegida !== "local" || !vigente) return;
+      if (!decirEnLocal(id, texto, null)) despachar({ tipo: "sin-voz-local", turno: id });
+    },
+    [decirEnLocal],
   );
 
   const alAudio = useCallback((trozo: ArrayBuffer): void => {
@@ -137,15 +222,14 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
         return;
       }
       if (mensaje.tipo === "respuesta") {
-        vozEsperada.current = mensaje.id;
-        despachar({ tipo: "respuesta", turno: mensaje.id, texto: mensaje.texto });
+        atenderRespuesta(mensaje.id, mensaje.texto);
         return;
       }
       if (mensaje.id !== null && mensaje.id === turno.current) cancelar();
       if (mensaje.codigo === "proyecto-desconocido") ultimas.current.alProyectoDesconocido();
       despachar({ tipo: "error-de-turno", turno: mensaje.id, codigo: mensaje.codigo, mensaje: mensaje.mensaje });
     },
-    [cancelar, atenderVoz],
+    [cancelar, atenderVoz, atenderRespuesta],
   );
 
   const alCerrar = useCallback(
@@ -170,6 +254,7 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
       conexion.current?.cerrar();
       conexion.current = null;
       vozEsperada.current = null;
+      pendiente.current = null;
       altavoz.current?.callar();
     };
   }, [soltar]);
@@ -233,7 +318,8 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
       return;
     }
     const id = dependencias.nuevoId();
-    if (!socket.enviar({ tipo: "inicio", id, proyecto: ultimas.current.proyecto, formato: abierto.formato })) {
+    enviada.current = { id, preferencia: preferida.current };
+    if (!socket.enviar({ tipo: "inicio", id, proyecto: ultimas.current.proyecto, formato: abierto.formato, voz: enviada.current.preferencia })) {
       abierto.parar();
       despachar({ tipo: "fallo", mensaje: SIN_CONEXION });
       return;
@@ -292,7 +378,8 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
         return false;
       }
       if (!montado.current) return false;
-      if (!socket.enviar({ tipo: "texto", id, proyecto: ultimas.current.proyecto, texto })) {
+      enviada.current = { id, preferencia: preferida.current };
+      if (!socket.enviar({ tipo: "texto", id, proyecto: ultimas.current.proyecto, texto, voz: enviada.current.preferencia })) {
         despachar({ tipo: "fallo", mensaje: SIN_CONEXION });
         return false;
       }
@@ -303,5 +390,5 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
 
   const alternarEscritura = useCallback((): void => despachar({ tipo: "alternar-escritura" }), []);
 
-  return { estado, stream, pulsar, enviarTexto, alternarEscritura };
+  return { estado, stream, pulsar, enviarTexto, alternarEscritura, preferencia, vozLocalDisponible, elegirVoz, callar };
 }

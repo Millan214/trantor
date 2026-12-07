@@ -378,3 +378,39 @@ select {
     transform: none;
   }
 }
+
+.selector-voz {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+}
+
+.opciones-voz {
+  display: inline-flex;
+  border: 1px solid var(--borde);
+  border-radius: 0.6rem;
+  overflow: hidden;
+}
+
+.opciones-voz .opcion-voz {
+  background: transparent;
+  color: var(--tenue);
+  border: 0;
+  border-radius: 0;
+  padding: 0.45rem 0.85rem;
+  font-size: 0.9rem;
+}
+
+.opciones-voz .opcion-voz + .opcion-voz {
+  border-left: 1px solid var(--borde);
+}
+
+.opciones-voz .opcion-voz[aria-pressed="true"] {
+  background: var(--acento);
+  color: var(--acento-texto);
+}
+
+.selector-voz .detalle {
+  font-size: 0.85rem;
+  text-align: center;
+}
