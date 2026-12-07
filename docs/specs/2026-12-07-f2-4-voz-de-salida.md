@@ -40,7 +40,9 @@ Solo la respuesta que ve la persona, preparada con `prepararTextoParaVoz`:
 3. junta los espacios y recorta;
 4. si pasa de `maximo` (600) caracteres, corta en el último final de frase (`.`, `!`, `?`, `…`) antes del límite y, si no hay ninguno, en el último espacio.
 
-La longitud se cuenta como `max(Array.from(texto).length, texto.length)`: ElevenLabs puede contar unidades UTF-16 y así se cuenta de más, nunca de menos. Texto vacío tras prepararlo → no se habla y no se registra nada.
+La longitud se cuenta como `max(Array.from(texto).length, texto.length)`: ElevenLabs puede contar unidades UTF-16 y así se cuenta de más, nunca de menos. Texto vacío tras prepararlo → no se habla, no se registra nada y no se manda ni `voz` ni `voz-no`: tras la `respuesta` no llega nada más de ese turno.
+
+**Riesgo aceptado (RS11).** Todo lo que diga el agente, también contenido de la bóveda que cite en la respuesta, puede llegar a ElevenLabs dentro de esos 600 caracteres y quedar guardado allí (sin modo sin retención fuera de Enterprise). Se acepta para F2.4; F2.5 permitirá elegir la voz local.
 
 ### Cupo diario de voz (RS8)
 
@@ -51,8 +53,10 @@ La longitud se cuenta como `max(Array.from(texto).length, texto.length)`: Eleven
 `VigiaDeCreditos` consulta `GET https://api.elevenlabs.io/v1/user/subscription` al arrancar y cada 10 min. Lo que queda es `character_limit - character_count`. Estados:
 
 - `disponible`: queda 240 o más;
-- `agotado`: queda menos de 240, o hubo un 402 (o 401) al sintetizar; dura hasta la siguiente consulta que diga otra cosa;
-- `desconocido`: la consulta falló o la respuesta no se entiende. No bloquea: se intenta sintetizar y el cupo propio sigue mandando.
+- `agotado`: queda menos de 240, o hubo un 402 (o 401) al sintetizar; la marca del 402 dura hasta la siguiente consulta correcta que haya empezado después de ella (un 402 que llega con una consulta en marcha no lo borra esa consulta);
+- `desconocido`: todavía no ha habido ninguna consulta correcta. No bloquea: se intenta sintetizar y el cupo propio sigue mandando.
+
+Una consulta que falla o no se entiende no cambia nada: se queda lo último que se supo y la marca de un 402 sigue.
 
 Con `agotado`, el turno no llama a ElevenLabs y responde `voz-no` con `sin-creditos`. La clave necesita el permiso de lectura de User para esa consulta; si no lo tiene, el vigía queda en `desconocido`.
 
@@ -67,6 +71,8 @@ Tras `respuesta`, si la voz está activa:
 Si no se puede hablar: `{tipo:"voz-no", id, motivo}` con `MOTIVOS_SIN_VOZ` = `sin-creditos | tope-diario | fallida | sin-sintetizador`. No es un error de turno: la respuesta ya llegó y el turno está cerrado. Si se corta a mitad de audio, llega `voz-no` con `fallida` en lugar de `voz-fin`.
 
 Un turno nuevo (`inicio` o `texto`), `cancelar` o cerrar el socket aborta la síntesis en curso con su propio `AbortController`; tras abortar no se manda nada más de esa voz, tampoco `voz-no`. Se envía con contrapresión: cada trama espera al callback de `socket.send`. La PWA descarta las tramas binarias que no siguen a una cabecera `voz` vigente.
+
+Las tramas binarias no llevan id: se basan en que cada socket tiene como mucho una voz en curso y en que el WebSocket entrega en orden. Por eso el servidor corta la voz anterior antes de empezar otra. La PWA compara los bytes recibidos con los de `voz-fin` y, si no coinciden, no reproduce nada y avisa como `fallida` (RS9).
 
 **F2.5.** La preferencia de voz (ElevenLabs, local o callada) irá en el mensaje del cliente o en el dispositivo; `hablar` ya recibe la decisión de si hablar y los motivos están en `MOTIVOS_SIN_VOZ` para que la PWA use la voz local cuando llegue `voz-no`.
 
