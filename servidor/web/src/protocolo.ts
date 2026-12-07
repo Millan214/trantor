@@ -1,5 +1,5 @@
 export const FORMATOS = ["audio/webm;codecs=opus", "audio/mp4"] as const;
-export const ESTADOS = ["recibiendo", "pensando"] as const;
+export const ESTADOS = ["recibiendo", "transcribiendo", "pensando"] as const;
 export const CODIGOS_DE_ERROR = [
   "mensaje-invalido",
   "turno-abierto",
@@ -11,11 +11,18 @@ export const CODIGOS_DE_ERROR = [
   "demasiados-turnos",
   "sin-respuesta",
   "interno",
+  "sin-voz",
+  "transcripcion-fallida",
+  "sin-creditos",
+  "tope-diario",
+  "sin-transcriptor",
 ] as const;
 
 export type Formato = (typeof FORMATOS)[number];
 export type Estado = (typeof ESTADOS)[number];
 export type CodigoDeErrorDeTurno = (typeof CODIGOS_DE_ERROR)[number];
+
+export const CODIGOS_CON_RESPALDO = ["sin-voz", "transcripcion-fallida", "sin-creditos", "tope-diario", "sin-transcriptor"] as const satisfies readonly CodigoDeErrorDeTurno[];
 
 export const MENSAJES_DE_ERROR: Readonly<Record<CodigoDeErrorDeTurno, string>> = {
   "mensaje-invalido": "No he entendido el mensaje.",
@@ -28,6 +35,11 @@ export const MENSAJES_DE_ERROR: Readonly<Record<CodigoDeErrorDeTurno, string>> =
   "demasiados-turnos": "Demasiados turnos seguidos. Espera un minuto.",
   "sin-respuesta": "El asistente ha tardado demasiado en responder.",
   interno: "Algo ha fallado al procesar el turno.",
+  "sin-voz": "No he oído nada. Vuelve a hablar o escríbelo.",
+  "transcripcion-fallida": "No he podido pasar la voz a texto. Escríbelo, por favor.",
+  "sin-creditos": "Se han acabado los créditos para entender la voz. Escríbelo, por favor.",
+  "tope-diario": "Hoy ya he transcrito todos los minutos permitidos. Escríbelo, por favor.",
+  "sin-transcriptor": "La transcripción de voz no está activada. Escríbelo, por favor.",
 };
 
 export const LIMITES = {
@@ -43,16 +55,20 @@ export const LIMITES = {
 export const CIERRES = { revocado: 4001, caducado: 4002 } as const;
 
 export const MAXIMO_PROYECTO = 60;
-const MAXIMO_MENSAJE = 1024;
+export const MAXIMO_TEXTO = 2000;
+const MAXIMO_MENSAJE = 8192;
+const CONTROL_SALVO_SALTO = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type MensajeCliente =
   | { tipo: "inicio"; id: string; proyecto: string | null; formato: Formato }
   | { tipo: "fin"; id: string }
-  | { tipo: "cancelar"; id: string };
+  | { tipo: "cancelar"; id: string }
+  | { tipo: "texto"; id: string; proyecto: string | null; texto: string };
 
 export type MensajeServidor =
   | { tipo: "estado"; id: string; estado: Estado }
+  | { tipo: "transcripcion"; id: string; texto: string }
   | { tipo: "respuesta"; id: string; texto: string }
   | { tipo: "error"; id: string | null; codigo: CodigoDeErrorDeTurno; mensaje: string };
 
@@ -67,6 +83,12 @@ function formatoValido(formato: unknown): formato is Formato {
   return FORMATOS.some((valido) => valido === formato);
 }
 
+function textoValido(texto: unknown): texto is string {
+  if (typeof texto !== "string" || CONTROL_SALVO_SALTO.test(texto)) return false;
+  const largo = Array.from(texto).length;
+  return largo > 0 && largo <= MAXIMO_TEXTO;
+}
+
 export function analizarMensajeCliente(texto: string): MensajeCliente | null {
   if (texto.length > MAXIMO_MENSAJE) return null;
   let datos: unknown;
@@ -78,11 +100,14 @@ export function analizarMensajeCliente(texto: string): MensajeCliente | null {
   if (typeof datos !== "object" || datos === null || Array.isArray(datos)) return null;
   const mensaje = datos as Record<string, unknown>;
   const claves = Object.keys(mensaje).sort().join(",");
-  const { tipo, id, proyecto, formato } = mensaje;
+  const { tipo, id, proyecto, formato, texto: contenido } = mensaje;
   if (typeof id !== "string" || !UUID.test(id)) return null;
   if ((tipo === "fin" || tipo === "cancelar") && claves === "id,tipo") return { tipo, id };
   if (tipo === "inicio" && claves === "formato,id,proyecto,tipo" && proyectoValido(proyecto) && formatoValido(formato)) {
     return { tipo, id, proyecto, formato };
+  }
+  if (tipo === "texto" && claves === "id,proyecto,texto,tipo" && proyectoValido(proyecto) && textoValido(contenido)) {
+    return { tipo, id, proyecto, texto: contenido };
   }
   return null;
 }
