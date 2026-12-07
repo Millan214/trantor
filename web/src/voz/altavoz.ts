@@ -11,6 +11,7 @@ export interface Altavoz {
   agregar: (trozo: ArrayBuffer) => void;
   terminar: (id: string, bytes: number) => void;
   callar: () => void;
+  nivel: () => number;
 }
 
 export interface OpcionesDeAltavoz {
@@ -25,6 +26,15 @@ interface VozEnCurso {
 }
 
 const FRECUENCIA_DEL_SILENCIO = 22050;
+const MUESTRAS_DEL_ANALIZADOR = 1024;
+const GANANCIA_DEL_NIVEL = 4;
+
+export function nivelDeMuestras(muestras: Float32Array): number {
+  if (muestras.length === 0) return 0;
+  let suma = 0;
+  for (const muestra of muestras) suma += muestra * muestra;
+  return Math.min(1, Math.sqrt(suma / muestras.length) * GANANCIA_DEL_NIVEL);
+}
 
 function contextoDelNavegador(): typeof AudioContext | null {
   return typeof AudioContext === "function" ? AudioContext : null;
@@ -45,7 +55,21 @@ export function crearAltavoz(oyentes: OyentesDeAltavoz, opciones: OpcionesDeAlta
   let contexto: AudioContext | null = null;
   let enCurso: VozEnCurso | null = null;
   let fuente: AudioBufferSourceNode | null = null;
+  let analizador: AnalyserNode | null = null;
+  let muestras: Float32Array<ArrayBuffer> | null = null;
   let generacion = 0;
+
+  function medidor(abierto: AudioContext): AnalyserNode | null {
+    if (analizador !== null) return analizador;
+    try {
+      analizador = abierto.createAnalyser();
+      analizador.fftSize = MUESTRAS_DEL_ANALIZADOR;
+      muestras = new Float32Array(analizador.fftSize);
+    } catch {
+      analizador = null;
+    }
+    return analizador;
+  }
 
   function parar(): void {
     const actual = fuente;
@@ -77,6 +101,8 @@ export function crearAltavoz(oyentes: OyentesDeAltavoz, opciones: OpcionesDeAlta
         const nueva = abierto.createBufferSource();
         nueva.buffer = audio;
         nueva.connect(abierto.destination);
+        const propio = medidor(abierto);
+        if (propio !== null) nueva.connect(propio);
         nueva.onended = () => {
           if (fuente !== nueva) return;
           fuente = null;
@@ -131,5 +157,10 @@ export function crearAltavoz(oyentes: OyentesDeAltavoz, opciones: OpcionesDeAlta
       reproducir(id, juntar(voz.trozos, voz.bytes), generacion);
     },
     callar,
+    nivel() {
+      if (fuente === null || analizador === null || muestras === null) return 0;
+      analizador.getFloatTimeDomainData(muestras);
+      return nivelDeMuestras(muestras);
+    },
   };
 }

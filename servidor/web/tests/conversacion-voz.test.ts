@@ -367,3 +367,65 @@ test("el registro de la síntesis no lleva el texto", async () => {
   await leer();
   assert.equal(JSON.stringify(usos).includes("zqxw"), false);
 });
+
+function escribirConVoz(socket: WebSocket, voz: unknown, id = ID): void {
+  socket.send(JSON.stringify({ tipo: "texto", id, proyecto: null, texto: "hola", voz }));
+}
+
+test("con la preferencia elevenlabs habla como siempre", async () => {
+  await preparar();
+  const socket = await abrir();
+  const { leer } = lector(socket);
+  escribirConVoz(socket, "elevenlabs");
+  await hastaRespuesta(leer);
+  assert.deepEqual(await leer(), { tipo: "voz", id: ID, formato: "audio/mpeg" });
+  assert.deepEqual(llamadas.map((llamada) => llamada.texto), ["Has dicho hola."]);
+});
+
+for (const voz of ["local", "callada"] as const) {
+  test(`con la preferencia ${voz} no llama a ElevenLabs, no gasta cupo y tras la respuesta no manda nada más`, async () => {
+    await preparar();
+    const socket = await abrir();
+    const { leer, todo } = lector(socket);
+    escribirConVoz(socket, voz);
+    await hastaRespuesta(leer);
+    await espera(50);
+    assert.equal(todo.length, 2);
+    assert.deepEqual(llamadas, []);
+    assert.deepEqual(reservas, []);
+    const [uso] = soloSintesis();
+    assert.ok(uso !== undefined);
+    assert.deepEqual({ ...uso, dispositivo: "" }, { evento: "sin-hablar", motivo: "preferencia", dispositivo: "", caracteres: 15, creditos: null, bytes: 0, ms: 0, hoy: 0 });
+  });
+
+  test(`con la preferencia ${voz} y sin sintetizador tampoco manda voz-no`, async () => {
+    await preparar({ sintesis: "ninguna" });
+    const socket = await abrir();
+    const { leer, todo } = lector(socket);
+    escribirConVoz(socket, voz);
+    await hastaRespuesta(leer);
+    await espera(50);
+    assert.equal(todo.length, 2);
+  });
+}
+
+test("la preferencia es de cada turno: el siguiente sin preferencia vuelve a ElevenLabs", async () => {
+  await preparar();
+  const socket = await abrir();
+  const { leer } = lector(socket);
+  escribirConVoz(socket, "local");
+  await hastaRespuesta(leer);
+  escribir(socket, OTRO);
+  await hastaRespuesta(leer, OTRO);
+  assert.deepEqual(await leer(), { tipo: "voz", id: OTRO, formato: "audio/mpeg" });
+  assert.equal(llamadas.length, 1);
+});
+
+test("una preferencia de voz desconocida es un mensaje inválido", async () => {
+  await preparar();
+  const socket = await abrir();
+  const { leer } = lector(socket);
+  escribirConVoz(socket, "google");
+  assert.deepEqual(await leer(), { tipo: "error", id: null, codigo: "mensaje-invalido", mensaje: "No he entendido el mensaje." });
+  assert.deepEqual(llamadas, []);
+});

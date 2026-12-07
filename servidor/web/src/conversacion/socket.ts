@@ -5,8 +5,8 @@ import type { Guardia } from "../acceso/guardia.js";
 import type { Aplicacion } from "../aplicacion.js";
 import type { Catalogo } from "../catalogo.js";
 import { responderError } from "../errores.js";
-import { CIERRES, FORMATO_DE_VOZ, LIMITES, MENSAJES_DE_ERROR, TRAMA_DE_VOZ, analizarMensajeCliente } from "../protocolo.js";
-import type { CodigoDeErrorDeTurno, MensajeCliente, MensajeServidor, MotivoSinVoz } from "../protocolo.js";
+import { CIERRES, FORMATO_DE_VOZ, LIMITES, MENSAJES_DE_ERROR, TRAMA_DE_VOZ, analizarMensajeCliente, largoParaVoz, prepararTextoParaVoz } from "../protocolo.js";
+import type { CodigoDeErrorDeTurno, MensajeCliente, MensajeServidor, MotivoSinVoz, PreferenciaDeVoz } from "../protocolo.js";
 import type { Conexion, RegistroDeConexiones } from "./conexiones.js";
 import { Turno } from "./turno.js";
 import type { ManejadorDeTurno, PeticionDeTurno } from "./turno.js";
@@ -14,7 +14,6 @@ import type { Reserva } from "../voz/cupo.js";
 import type { MotivoDeRechazo, MotivoSinHablar, RegistroDeVoz, UsoDeSintesis, UsoDeVoz } from "../voz/registro-voz.js";
 import { ErrorDeSintesis } from "../voz/sintetizador.js";
 import type { Sintetizador } from "../voz/sintetizador.js";
-import { largoParaVoz, prepararTextoParaVoz } from "../voz/texto-hablado.js";
 import type { EstadoDeCreditos } from "../voz/vigia.js";
 import { ErrorDeTranscripcion } from "../voz/transcriptor.js";
 import type { Transcriptor } from "../voz/transcriptor.js";
@@ -77,6 +76,7 @@ const FALLO_INTERNO = 1011;
 const ERRORES_DEL_CLIENTE: ReadonlySet<CodigoDeErrorDeTurno> = new Set(["mensaje-invalido", "sin-turno"]);
 const MINIMO_DE_VOZ_MS = 500;
 const BYTES_POR_SEGUNDO_MINIMOS = 16_000 / 8;
+const VOZ_POR_DEFECTO: PreferenciaDeVoz = "elevenlabs";
 
 class ErrorDeTurno extends Error {
   constructor(readonly codigo: CodigoDeErrorDeTurno) {
@@ -209,7 +209,7 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
     const id = mensaje.id;
     descartado = null;
     turno = new Turno(
-      { id, proyecto: mensaje.proyecto, formato: mensaje.formato, dispositivo: dispositivo.id },
+      { id, proyecto: mensaje.proyecto, formato: mensaje.formato, dispositivo: dispositivo.id, voz: mensaje.voz ?? VOZ_POR_DEFECTO },
       ahora(),
       limites.bytesPorTurno,
       limites.trozosPorTurno,
@@ -221,7 +221,7 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
 
   async function recibirTexto(mensaje: Extract<MensajeCliente, { tipo: "texto" }>): Promise<void> {
     if (!(await admitirTurno(mensaje.id, mensaje.proyecto, false))) return;
-    responder({ id: mensaje.id, proyecto: mensaje.proyecto, origen: "texto" }, async () => mensaje.texto);
+    responder({ id: mensaje.id, proyecto: mensaje.proyecto, origen: "texto" }, mensaje.voz ?? VOZ_POR_DEFECTO, async () => mensaje.texto);
   }
 
   function recibirAudio(trozo: Buffer): void {
@@ -237,7 +237,7 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
     vigilarSilencio(turno.id);
   }
 
-  function responder(datos: Pick<PeticionDeTurno, "id" | "proyecto" | "origen">, obtenerTexto: ObtenerTexto): void {
+  function responder(datos: Pick<PeticionDeTurno, "id" | "proyecto" | "origen">, preferencia: PreferenciaDeVoz, obtenerTexto: ObtenerTexto): void {
     const { id } = datos;
     ocupado = true;
     const control = new AbortController();
@@ -266,7 +266,7 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
         (respuesta) => {
           if (respuesta === null || !acabar()) return;
           enviar({ tipo: "respuesta", id, texto: respuesta });
-          hablar(id, respuesta);
+          hablar(id, respuesta, preferencia);
         },
         (error: unknown) => {
           if (acabar()) fallar(id, error instanceof ErrorDeTurno ? error.codigo : "interno");
@@ -274,8 +274,23 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
       );
   }
 
-  function hablar(id: string, respuesta: string): void {
+  function hablar(id: string, respuesta: string, preferencia: PreferenciaDeVoz): void {
     const sintesis = opciones.sintesis;
+    if (preferencia !== "elevenlabs") {
+      const texto = prepararTextoParaVoz(respuesta);
+      if (texto === "") return;
+      opciones.registroDeVoz({
+        evento: "sin-hablar",
+        motivo: "preferencia",
+        dispositivo: dispositivo.id,
+        caracteres: largoParaVoz(texto),
+        creditos: null,
+        bytes: 0,
+        ms: 0,
+        hoy: sintesis?.cupo.hoy(ahora()) ?? 0,
+      });
+      return;
+    }
     if (sintesis === null) {
       enviar({ tipo: "voz-no", id, motivo: "sin-sintetizador" });
       return;
@@ -387,7 +402,7 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
       rechazar("sin-transcriptor", "sin-transcriptor");
       return;
     }
-    responder({ id, proyecto: completo.proyecto, origen: "voz" }, async (señal, vigente) => {
+    responder({ id, proyecto: completo.proyecto, origen: "voz" }, completo.voz, async (señal, vigente) => {
       if (señal.aborted) {
         registrar("rechazada", "cancelada");
         throw new ErrorDeTurno("interno");

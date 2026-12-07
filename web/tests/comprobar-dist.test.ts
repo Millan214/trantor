@@ -30,4 +30,11 @@ describe("problemasDeJs", () => {
     expect(problemasDeJs("eval('1')")).toEqual(["eval"]);
     expect(problemasDeJs("const f = new Function('return 1')")).toEqual(["new Function"]);
   });
+
+  it("señala elementos style creados desde JavaScript, que la CSP bloquearía", () => {
+    expect(problemasDeJs('X.jsx("style",{children:a})')).toEqual(["elemento style desde JS"]);
+    expect(problemasDeJs("te('style', { children: css })")).toEqual(["elemento style desde JS"]);
+    expect(problemasDeJs("(0,n.jsx)(`style`,{children:a})")).toEqual(["elemento style desde JS"]);
+    expect(problemasDeJs('n.style.setProperty("--a", "1"); jsx("canvas", { style: s }); np(r,`style`,i)')).toEqual([]);
+  });
 });
