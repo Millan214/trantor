@@ -108,6 +108,18 @@ Desde F2.2. El servidor está en `servidor/web/` (Fastify), la PWA en `web/` y l
 - **Puerta de identidad.** La única identidad es la cabecera `Tailscale-User-Login` que pone `serve`. F2.2 no se da por cerrado hasta comprobar en Railway los puntos 1, 2, 3 y 11 de abajo. La prueba mínima: una petición con `Tailscale-User-Login` falsa desde un dispositivo de la tailnet con otra identidad tiene que llegar con la identidad real. El resultado se anota aquí.
 - **Con cero dispositivos activos basta la cabecera** (por diseño). Si caducan o se revocan todos, cualquier dispositivo del dueño en la tailnet se empareja solo. Depende de la ACL de la tailnet y de que la etiqueta no tenga `funnel`.
 - **Prueba.** `despliegue/web/tests/prueba-contenedor.sh` construye la imagen y otra con un `tailscale` simulado (`tests/tailscale-falso.sh`), que registra sus llamadas y simula el estado, Funnel y el `DNSName`. Con el `tailscaled` real solo prueba el caso sin sesión ni clave.
+- **Comprobado en Railway el 2026-12-07** (desde el PC, con Tailscale para Windows):
+  - `tailscaled` sin root con el estado en el volumen: tras redesplegar no vuelve a autenticarse (puntos 5 y 6, sin esperar a la caducidad del certificado).
+  - `serve` reenvía a `127.0.0.1:8080`, `serve status --json` casa con la lista blanca y no hay Funnel (punto 11).
+  - `ORIGEN_WEB` derivado de `DNSName` funciona: la CSP lleva `wss://web.tail187df4.ts.net` y pasan las comprobaciones de `Origin` (punto 8).
+  - La web llega al agente por `trantor.railway.internal:8090` con la firma nueva: `/salud` firmada, correcta (punto 7).
+  - WebSocket a través de `serve`: abre en unos 3,5 s. Un turno de 5,5 s de audio desde Chrome en el PC recibe la respuesta provisional (punto 4).
+  - Emparejamiento del primer dispositivo y en modo de recuperación.
+  - **Primer intento con `unix:`:** falló, porque `tailscaled` solo deja a root servir un socket Unix. Ver la decisión del 2026-12-07.
+- **Problema abierto con el móvil (Pixel 7, Android):**
+  - La primera carga y el emparejamiento funcionaron. Después, muchas conexiones del móvil no llegan, en Wi-Fi y en datos móviles: `tailscaled` registra `TLS handshake error … connection reset by peer`, y la ruta directa con el móvil cae a DERP cada minuto.
+  - En incógnito cargó una vez. Con datos móviles llegó a abrir el WebSocket, pero el audio no llegó.
+  - El PC, en la misma red de casa, funciona sin fallos. Pendiente de diagnosticar en el lado del móvil (app de Tailscale, informe de errores).
 - **Sin comprobar hasta Railway** (la lista de la especificación):
   1. Que `serve` borre las `Tailscale-User-*` del cliente y ponga las suyas, también al abrir el WebSocket, y no las ponga para dispositivos etiquetados.
   2. Que `http://<IP de Tailscale>:8080` no responda desde el móvil ni desde otro dispositivo de la tailnet: es la condición del riesgo aceptado del 2026-12-07. Hay que comprobarlo antes que la puerta de identidad.
