@@ -13,7 +13,7 @@ if [ "$(id -u)" != "0" ]; then
   fallar "arrancar prepara el volumen como root y luego baja a web; no fijes el usuario del contenedor"
 fi
 
-for variable in RAILWAY_PUBLIC_DOMAIN RAILWAY_TCP_PROXY_DOMAIN; do
+for variable in RAILWAY_PUBLIC_DOMAIN RAILWAY_TCP_PROXY_DOMAIN RAILWAY_TCP_PROXY_PORT RAILWAY_TCP_APPLICATION_PORT; do
   eval "valor=\${$variable:-}"
   if [ -n "$valor" ]; then
     fallar "$variable está puesta: el servicio web tiene un dominio público o un proxy TCP; quítalo en Settings → Networking"
@@ -21,10 +21,21 @@ for variable in RAILWAY_PUBLIC_DOMAIN RAILWAY_TCP_PROXY_DOMAIN; do
   unset "$variable"
 done
 
-for variable in TS_FUNNEL TS_SERVE_CONFIG TS_DEST_IP TS_EXTRA_ARGS; do
+for variable in TS_FUNNEL TS_SERVE_CONFIG TS_DEST_IP TS_EXTRA_ARGS $(env | sed -n 's/^\(TS_[A-Za-z0-9_]*\)=.*/\1/p; s/^\(TAILSCALE_[A-Za-z0-9_]*\)=.*/\1/p'); do
+  case "$variable" in
+    TS_AUTHKEY|TS_HOSTNAME) continue ;;
+  esac
   eval "valor=\${$variable:-}"
   if [ -n "$valor" ]; then
-    fallar "$variable cambia cómo se expone el nodo de Tailscale y no está permitida; bórrala del servicio"
+    fallar "$variable cambia cómo se comporta o se expone Tailscale y no está permitida; solo se admiten TS_AUTHKEY y TS_HOSTNAME. Bórrala del servicio"
+  fi
+  unset "$variable"
+done
+
+for variable in NODE_OPTIONS LD_PRELOAD LD_LIBRARY_PATH HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy; do
+  eval "valor=\${$variable:-}"
+  if [ -n "$valor" ]; then
+    fallar "$variable cambia cómo arrancan node o tailscaled o a dónde se conectan y no está permitida; bórrala del servicio"
   fi
   unset "$variable"
 done
@@ -144,7 +155,7 @@ clave=/run/web/clave-tailscale
 rm -f "$clave"
 if [ -n "${TS_AUTHKEY:-}" ]; then
   printf '%s' "$TS_AUTHKEY" > "$clave"
-  chown web:web "$clave"
+  chown -h web:web "$clave"
   chmod 0600 "$clave"
 fi
 unset TS_AUTHKEY

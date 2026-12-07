@@ -37,7 +37,8 @@ RUN apt-get update \
 
 COPY --from=tailscale /usr/local/bin/tailscale /usr/local/bin/tailscaled /usr/local/bin/
 
-RUN useradd --create-home --shell /usr/sbin/nologin web \
+RUN useradd --uid 10001 --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin web \
+ && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-* \
  && mkdir -p /datos/web /datos/tailscale \
  && chown -R web:web /datos \
  && chmod 0700 /datos/web /datos/tailscale

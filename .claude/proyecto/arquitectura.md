@@ -79,18 +79,28 @@ Desde F2.2. El servidor está en `servidor/web/` (Fastify), la PWA en `web/` y l
 
   En la final, todo está en `/opt/web`: `package.json`, `node_modules`, `dist/web/src`, `dist/agente/src` y la PWA en `publico`. Sin fuentes, sin pruebas y sin dependencias de desarrollo. El `.dockerignore` de la raíz es la lista blanca de las dos imágenes.
 - **`arrancar.sh`, como root.**
-  - Se niega a arrancar con `RAILWAY_PUBLIC_DOMAIN`, `RAILWAY_TCP_PROXY_DOMAIN`, `TS_FUNNEL`, `TS_SERVE_CONFIG`, `TS_DEST_IP` o `TS_EXTRA_ARGS`, y con las credenciales de otros servicios: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GITHUB_TOKEN*`, `GH_TOKEN`, `SECRETO_AGENTE` y `CLAVE_PUBLICA_WEB`. Las vacías no cuentan.
+  - Se niega a arrancar con estas variables. Las vacías no cuentan.
+    - Las de red pública: `RAILWAY_PUBLIC_DOMAIN`, `RAILWAY_TCP_PROXY_DOMAIN`, `RAILWAY_TCP_PROXY_PORT` y `RAILWAY_TCP_APPLICATION_PORT`.
+    - Cualquier `TS_*` o `TAILSCALE_*` salvo `TS_AUTHKEY` y `TS_HOSTNAME`. Entre ellas, `TS_FUNNEL`, `TS_SERVE_CONFIG`, `TS_DEST_IP` y `TS_EXTRA_ARGS`.
+    - Las que cambian cómo arranca un proceso o a dónde se conecta: `NODE_OPTIONS`, `LD_PRELOAD`, `LD_LIBRARY_PATH` y los proxies.
+    - Las credenciales de otros servicios: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GITHUB_TOKEN*`, `GH_TOKEN`, `SECRETO_AGENTE` y `CLAVE_PUBLICA_WEB`.
   - Comprueba el formato de `TS_AUTHKEY`, `TS_HOSTNAME`, `CLAVE_PRIVADA_WEB`, `URL_AGENTE`, `USUARIO_TAILSCALE` y `EMPAREJAMIENTO_LIBRE_HASTA` antes de tocar la red. Ningún mensaje enseña un valor. El servidor vuelve a validarlas entero al arrancar.
   - Deja `/datos/web`, `/datos/tailscale` y `/run/web` a nombre de `web` y en 0700, con `chown -h`. Se niega si alguna es un enlace.
   - Escribe `TS_AUTHKEY` en `/run/web/clave-tailscale` (0600, fuera del volumen), la quita del entorno y hace `exec gosu web tini -g -- arrancar-red`.
 - **`arrancar-red.sh`, como `web`.**
   - Lanza `tailscaled --tun=userspace-networking --no-logs-no-support` con el estado en `/datos/tailscale` y su socket de control en `/run/web`, sin las variables de la web en su entorno.
   - Si el nodo no tiene sesión, hace `tailscale up` con la clave desde el archivo, `--hostname` (por defecto `web`, un nombre neutro) y `--advertise-tags=tag:giskard-web`. Sin sesión ni clave, se niega a seguir. Con sesión y clave, avisa y no la usa. Siempre borra el archivo.
-  - `tailscale serve reset` y `tailscale serve --bg --https=443 unix:/run/web/web.sock`. Si `serve status --json` trae Funnel o un puerto que no es el 443, vuelve a hacer `reset` y no arranca.
+  - `tailscale serve reset` y `tailscale serve --bg --https=443 unix:/run/web/web.sock`. Cada llamada a `tailscale` tiene un límite de 60 s y no lleva la clave privada en su entorno.
+  - Compara `serve status --json` con una lista blanca: solo `TCP` con `{"443": {"HTTPS": true}}` y `Web` con un único manejador `/` hacia `unix:/run/web/web.sock` en `<DNSName>:443`. Si trae Funnel (también en `Foreground`), `Services`, `TCPForward` o cualquier otra cosa, vuelve a hacer `reset` y no arranca.
   - Deriva `ORIGEN_WEB` del `DNSName` del nodo (minúsculas, sin el punto final) y fija `SOCKET_WEB`. Las dos se ignoran si vienen de Railway.
+  - Deja un vigilante: si `tailscaled` muere, manda `SIGHUP` a node, que sale con error para que Railway reinicie el servicio.
   - `exec node /opt/web/dist/web/src/principal.js`.
+- **Usuario.** `web` tiene el uid fijo 10001, sin home ni shell. La imagen final no lleva `npm`, `npx`, `corepack` ni `yarn`.
 - **Red.** El servidor escucha solo en el socket Unix `/run/web/web.sock`, 0600 y de `web`. No hay ningún puerto TCP: lo que no pase por `tailscale serve` no llega. Al arrancar imprime solo la clave pública derivada y el resultado de un `/salud` firmado al agente.
-- **Riesgo aceptado.** `tailscaled` y `node` corren con el mismo uid, así que el servidor podría cambiar la configuración de `serve`. Lo mitigan que la política de la tailnet no da `funnel` a la etiqueta y el `serve reset` de cada arranque. Separar uids, más adelante.
+- **Riesgo aceptado.** `tailscaled` y `node` corren con el mismo uid. Quien comprometa node puede leer `/datos/tailscale/tailscaled.state` (la clave del nodo) y usar el socket de control para cambiar `serve` o pedir Funnel. La comprobación de `serve` solo corre al arrancar.
+  - **Requisito de la política de la tailnet:** `tag:giskard-web` no puede tener el atributo `funnel` en `nodeAttrs`. Es lo único que impide Funnel después del arranque. Se comprueba a mano en la consola de Tailscale al crear el servicio y en cada cambio de la política.
+  - Mitigación: el `serve reset` de cada arranque.
+  - Separar uids (un usuario para `tailscaled` y otro para node, con un grupo para el socket de la web) queda para más adelante, como dice la especificación.
 - **Prueba.** `despliegue/web/tests/prueba-contenedor.sh` construye la imagen y otra con un `tailscale` simulado (`tests/tailscale-falso.sh`), que registra sus llamadas y simula el estado, Funnel y el `DNSName`. Con el `tailscaled` real solo prueba el caso sin sesión ni clave.
 - **Sin comprobar hasta Railway** (la lista de la especificación):
   1. Que `serve` borre las `Tailscale-User-*` del cliente y ponga las suyas, también al abrir el WebSocket, y no las ponga para dispositivos etiquetados.
@@ -103,7 +113,7 @@ Desde F2.2. El servidor está en `servidor/web/` (Fastify), la PWA en `web/` y l
   8. `DNSName` sirve para derivar `ORIGEN_WEB`.
   9. En el móvil: instalación, formato de `MediaRecorder` y la cookie `SameSite=Strict` al abrir la app instalada.
   10. La RAM real.
-  11. Que `serve` reenvíe al socket Unix con `tailscaled` en userspace y sin root, que `serve status --json` tenga la forma que espera `arrancar-red.sh` (`TCP` con solo el 443 y `AllowFunnel`) y que `--advertise-tags` funcione con una clave ya etiquetada.
+  11. Que `serve` reenvíe al socket Unix con `tailscaled` en userspace y sin root, que `serve status --json` tenga exactamente la forma de la lista blanca de `arrancar-red.sh` (si trae algún campo más, la web no arranca y hay que ajustar la lista), que ningún proceso escuche en TCP (`cat /proc/net/tcp*`) y que `--advertise-tags` funcione con una clave ya etiquetada.
 
 ## Servidor interno del agente
 

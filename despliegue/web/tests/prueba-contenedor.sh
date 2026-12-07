@@ -13,6 +13,7 @@ CLAVE_TS_FALSA="tskey-auth-kfalsa-QueNoDebeSalir0123"
 SECRETO_FALSO="secreto_falso_que_no_debe_salir-0123456789abcdef"
 NODE_WEB="node /opt/web/dist/web/src/principal.js"
 FALLOS=0
+unset TS_AUTHKEY TS_HOSTNAME EMPAREJAMIENTO_LIBRE_HASTA
 
 aprobar() { echo "ok    $1"; }
 suspender() { echo "FALLO $1"; FALLOS=$((FALLOS + 1)); }
@@ -65,10 +66,13 @@ esperar_escucha() {
   return 1
 }
 
-for variable in RAILWAY_PUBLIC_DOMAIN RAILWAY_TCP_PROXY_DOMAIN TS_FUNNEL TS_SERVE_CONFIG TS_DEST_IP TS_EXTRA_ARGS \
+for variable in RAILWAY_PUBLIC_DOMAIN RAILWAY_TCP_PROXY_DOMAIN RAILWAY_TCP_PROXY_PORT RAILWAY_TCP_APPLICATION_PORT \
+  TS_FUNNEL TS_SERVE_CONFIG TS_DEST_IP TS_EXTRA_ARGS TS_DEBUG_FAKE TS_PERMIT_CERT_UID TS_LOG_TARGET TAILSCALE_USE_WIP_CODE \
+  NODE_OPTIONS LD_PRELOAD LD_LIBRARY_PATH HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy \
   CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY GITHUB_TOKEN GITHUB_TOKEN_LECTURA GITHUB_TOKEN_ESCRITURA GH_TOKEN SECRETO_AGENTE CLAVE_PUBLICA_WEB; do
   salida="$(ejecutar "$IMAGEN" -e TS_AUTHKEY="$CLAVE_TS_FALSA" -e "$variable=$SECRETO_FALSO" 2>&1)"
   codigo=$?
+  salida="$(printf '%s\n' "$salida" | grep -v '^ERROR: ld.so: ')"
   if [ "$codigo" -eq 64 ] && menciona "$salida" "$variable" && ! menciona "$salida" "$SECRETO_FALSO" && ! menciona "$salida" "$CLAVE_TS_FALSA"; then
     aprobar "se niega a arrancar con $variable y no enseña su valor"
   else
@@ -135,7 +139,9 @@ for paquete in typescript @types/node @types/ws vite vitest jsdom react; do
 done
 find /opt/web -path /opt/web/node_modules -prune -o \( -name "*.ts" -o -name "*.test.js" -o -name tests -o -name "*.map" \) -print
 find / -xdev -type f -perm /6000
-command -v sudo
+command -v sudo npm npx corepack yarn
+ls -d /opt/yarn-* /usr/local/lib/node_modules/npm /home/web 2>/dev/null
+echo "uid $(id -u web)"
 echo fin' 2>&1)"
 esperado_publico=1
 for archivo in index.html sw.js manifest.webmanifest registerSW.js icono-192.png icono-512.png; do
@@ -151,10 +157,10 @@ if contiene "$contenido" servidor && contiene "$contenido" compartido && contien
 else
   suspender "falta el servidor web: $contenido"
 fi
-if printf '%s\n' "$contenido" | grep -v -e '^publico ' -e '^servidor$' -e '^compartido$' -e '^fastify$' -e '^fin$' | grep -q .; then
-  suspender "la imagen lleva dependencias de desarrollo, fuentes, pruebas, setuid o sudo: $contenido"
+if ! contiene "$contenido" "uid 10001" || printf '%s\n' "$contenido" | grep -v -e '^publico ' -e '^servidor$' -e '^compartido$' -e '^fastify$' -e '^uid 10001$' -e '^fin$' | grep -q .; then
+  suspender "la imagen lleva dependencias de desarrollo, fuentes, pruebas, setuid, sudo, npm o home, o web no tiene el uid 10001: $contenido"
 else
-  aprobar "sin dependencias de desarrollo, fuentes de pruebas, setuid ni sudo"
+  aprobar "sin dependencias de desarrollo, fuentes de pruebas, setuid, sudo, npm ni home; web con uid 10001"
 fi
 
 salida="$(timeout 90 docker run --rm -e CLAVE_PRIVADA_WEB -e URL_AGENTE -e USUARIO_TAILSCALE -e RAILWAY_PUBLIC_DOMAIN= -e TS_FUNNEL= -e TS_AUTHKEY= "$IMAGEN" 2>&1)"
@@ -289,6 +295,13 @@ else
   suspender "restos de la clave: $restos"
 fi
 
+lineas_de_orden="$(docker exec --user web "$CONTENEDOR" sh -c 'for p in /proc/[0-9]*; do tr "\0" " " < "$p/cmdline" 2>/dev/null; echo; done' 2>&1)"
+if menciona "$lineas_de_orden" "node /opt/web" && ! menciona "$lineas_de_orden" "$CLAVE_TS_FALSA" && ! menciona "$lineas_de_orden" "$CLAVE_PRIVADA_WEB"; then
+  aprobar "ninguna línea de órdenes lleva TS_AUTHKEY ni la clave privada"
+else
+  suspender "líneas de órdenes con claves: $lineas_de_orden"
+fi
+
 if docker logs "$CONTENEDOR" 2>&1 | grep -qF -e "$CLAVE_TS_FALSA" -e "$CLAVE_PRIVADA_WEB"; then
   suspender "los registros enseñan TS_AUTHKEY o la clave privada"
 else
@@ -319,6 +332,20 @@ if esperar_escucha "$CONTENEDOR" && ! docker exec "$CONTENEDOR" grep -q " up " /
 else
   suspender "con estado y clave: $(docker logs "$CONTENEDOR" 2>&1)"
 fi
+docker exec --user web "$CONTENEDOR" sh -c 'for p in /proc/[0-9]*; do if tr "\0" " " < "$p/cmdline" 2>/dev/null | grep -q "^node -e .*createServer"; then kill -9 "$(basename "$p")"; fi; done' >/dev/null 2>&1
+parado=""
+for _ in $(seq 40); do
+  if [ "$(docker inspect -f '{{.State.Running}}' "$CONTENEDOR" 2>/dev/null)" != "true" ]; then
+    parado=1
+    break
+  fi
+  sleep 0.5
+done
+if [ -n "$parado" ] && docker logs "$CONTENEDOR" 2>&1 | grep -q "error: tailscaled"; then
+  aprobar "si tailscaled muere, el contenedor se para y lo dice"
+else
+  suspender "tras matar tailscaled: parado='$parado', $(docker logs "$CONTENEDOR" 2>&1 | tail -n 3)"
+fi
 docker rm -f "$CONTENEDOR" >/dev/null 2>&1
 
 salida="$(timeout 60 docker run --rm -e CLAVE_PRIVADA_WEB -e URL_AGENTE -e USUARIO_TAILSCALE -e FALSO_FUNNEL=1 -v "$VOLUMEN":/datos "$IMAGEN_FALSA" 2>&1)"
@@ -328,6 +355,24 @@ if [ "$codigo" -ne 0 ] && menciona "$salida" "Funnel" && ! menciona "$salida" "w
 else
   suspender "con Funnel: código $codigo, salida: $salida"
 fi
+
+for serve in \
+  '{"TCP":{"443":{"TCPForward":"127.0.0.1:22"}}}' \
+  '{"TCP":{"443":{"HTTPS":true,"TerminateTLS":"x"}},"Web":{"a.ts.net:443":{"Handlers":{"/":{"Proxy":"unix:/run/web/web.sock"}}}}}' \
+  '{"TCP":{"443":{"HTTPS":true}},"Web":{"a.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:22"}}}}}' \
+  '{"TCP":{"443":{"HTTPS":true}},"Web":{"a.ts.net:443":{"Handlers":{"/":{"Proxy":"unix:/run/web/web.sock"},"/x":{"Path":"/etc"}}}}}' \
+  '{"TCP":{"443":{"HTTPS":true}},"Web":{"a.ts.net:443":{"Handlers":{"/":{"Proxy":"unix:/run/web/web.sock"}}}},"Foreground":{"s":{"AllowFunnel":{"a.ts.net:443":true}}}}' \
+  '{"TCP":{"443":{"HTTPS":true}},"Web":{"a.ts.net:443":{"Handlers":{"/":{"Proxy":"unix:/run/web/web.sock"}}}},"Services":{"svc:x":{}}}' \
+  '{"TCP":{"443":{"HTTPS":true},"8443":{"HTTPS":true}},"Web":{"a.ts.net:443":{"Handlers":{"/":{"Proxy":"unix:/run/web/web.sock"}}}}}' \
+  'no es json'; do
+  salida="$(timeout 60 docker run --rm -e CLAVE_PRIVADA_WEB -e URL_AGENTE -e USUARIO_TAILSCALE -e FALSO_SERVE="$serve" -v "$VOLUMEN":/datos "$IMAGEN_FALSA" 2>&1)"
+  codigo=$?
+  if [ "$codigo" -ne 0 ] && menciona "$salida" "tailscale serve" && ! menciona "$salida" "web: escuchando"; then
+    aprobar "se niega a seguir con serve status inesperado ($serve)"
+  else
+    suspender "con serve status $serve: código $codigo, salida: $salida"
+  fi
+done
 
 for dns in "zqxw zqxw." "" "zqxw" "zqxw.ts.net/ruta." ".zqxw.ts.net."; do
   salida="$(timeout 60 docker run --rm -e CLAVE_PRIVADA_WEB -e URL_AGENTE -e USUARIO_TAILSCALE -e FALSO_DNS="$dns" -v "$VOLUMEN":/datos "$IMAGEN_FALSA" 2>&1)"
@@ -356,6 +401,15 @@ if [ "$codigo" -eq 64 ] && menciona "$salida" "/datos/web"; then
   aprobar "se niega a arrancar si /datos/web es un enlace"
 else
   suspender "con /datos/web enlazada: código $codigo, salida: $salida"
+fi
+
+docker run --rm -v "$VOLUMEN-enlace":/datos --entrypoint sh "$IMAGEN" -c 'rm /datos/web && mkdir /datos/web && rmdir /datos/tailscale && ln -s /datos/otra /datos/tailscale' >/dev/null 2>&1
+salida="$(timeout 60 docker run --rm -e CLAVE_PRIVADA_WEB -e URL_AGENTE -e USUARIO_TAILSCALE -e TS_AUTHKEY="$CLAVE_TS_FALSA" -v "$VOLUMEN-enlace":/datos "$IMAGEN_FALSA" 2>&1)"
+codigo=$?
+if [ "$codigo" -eq 64 ] && menciona "$salida" "/datos/tailscale"; then
+  aprobar "se niega a arrancar si /datos/tailscale es un enlace"
+else
+  suspender "con /datos/tailscale enlazada: código $codigo, salida: $salida"
 fi
 
 if [ "$FALLOS" -ne 0 ]; then

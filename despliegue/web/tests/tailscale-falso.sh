@@ -39,7 +39,9 @@ case "$*" in
     : > "$marca"
     ;;
   "serve status --json")
-    if [ -n "${FALSO_FUNNEL:-}" ]; then
+    if [ -n "${FALSO_SERVE:-}" ]; then
+      printf '%s\n' "$FALSO_SERVE"
+    elif [ -n "${FALSO_FUNNEL:-}" ]; then
       printf '{"TCP":{"443":{"HTTPS":true}},"AllowFunnel":{"web.colmena-prueba.ts.net:443":true}}\n'
     else
       printf '{"TCP":{"443":{"HTTPS":true}},"Web":{"web.colmena-prueba.ts.net:443":{"Handlers":{"/":{"Proxy":"unix:/run/web/web.sock"}}}}}\n'
