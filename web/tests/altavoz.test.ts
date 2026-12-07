@@ -8,10 +8,12 @@ class FuenteFalsa {
   buffer: unknown = null;
   onended: (() => void) | null = null;
   conectada: unknown = null;
+  conexiones: unknown[] = [];
   empezada = false;
   parada = false;
   connect(destino: unknown): void {
     this.conectada = destino;
+    this.conexiones.push(destino);
   }
   start(): void {
     this.empezada = true;
@@ -24,12 +26,25 @@ class FuenteFalsa {
   }
 }
 
+class AnalizadorFalso {
+  fftSize = 2048;
+  muestras = 0;
+  conexiones: unknown[] = [];
+  connect(destino: unknown): void {
+    this.conexiones.push(destino);
+  }
+  getFloatTimeDomainData(datos: Float32Array): void {
+    datos.fill(this.muestras);
+  }
+}
+
 class ContextoFalso {
   static creados: ContextoFalso[] = [];
   static fallarDecodificacion = false;
   destination = { destino: true };
   state = "suspended";
   fuentes: FuenteFalsa[] = [];
+  analizadores: AnalizadorFalso[] = [];
   decodificados: ArrayBuffer[] = [];
   resolver: ((valor: unknown) => void)[] = [];
   constructor() {
@@ -46,6 +61,11 @@ class ContextoFalso {
     const fuente = new FuenteFalsa();
     this.fuentes.push(fuente);
     return fuente;
+  }
+  createAnalyser(): AnalizadorFalso {
+    const analizador = new AnalizadorFalso();
+    this.analizadores.push(analizador);
+    return analizador;
   }
   decodeAudioData(datos: ArrayBuffer): Promise<unknown> {
     this.decodificados.push(datos);
@@ -210,5 +230,55 @@ describe("altavoz", () => {
       expect(oyentes.alSonar).not.toHaveBeenCalled();
       expect(oyentes.alAcabar).toHaveBeenCalledWith(TURNO, false);
     }
+  });
+
+  it("el nivel es 0 mientras no suena nada", async () => {
+    const { altavoz } = preparar();
+    expect(altavoz.nivel()).toBe(0);
+    altavoz.desbloquear();
+    expect(altavoz.nivel()).toBe(0);
+    expect(crearAltavoz({ alSonar: vi.fn(), alAcabar: vi.fn() }, { Contexto: null }).nivel()).toBe(0);
+  });
+
+  it("mide el nivel de lo que suena con un analizador que no toca la reproducción", async () => {
+    const { altavoz } = preparar();
+    altavoz.desbloquear();
+    altavoz.empezar(TURNO);
+    altavoz.agregar(bytes(1));
+    altavoz.terminar(TURNO, 1);
+    await pausa();
+    const contexto = ContextoFalso.creados[0] as ContextoFalso;
+    const fuente = contexto.fuentes[1] as FuenteFalsa;
+    const [analizador] = contexto.analizadores;
+    expect(fuente.conexiones).toEqual([contexto.destination, analizador]);
+    expect(analizador?.conexiones).toEqual([]);
+    (analizador as AnalizadorFalso).muestras = 0;
+    expect(altavoz.nivel()).toBe(0);
+    (analizador as AnalizadorFalso).muestras = 0.1;
+    expect(altavoz.nivel()).toBeCloseTo(0.4, 5);
+    (analizador as AnalizadorFalso).muestras = -0.9;
+    expect(altavoz.nivel()).toBe(1);
+  });
+
+  it("vuelve a 0 al acabar o al callar, y reutiliza el analizador", async () => {
+    const { altavoz } = preparar();
+    altavoz.desbloquear();
+    altavoz.empezar(TURNO);
+    altavoz.agregar(bytes(1));
+    altavoz.terminar(TURNO, 1);
+    await pausa();
+    const contexto = ContextoFalso.creados[0] as ContextoFalso;
+    (contexto.analizadores[0] as AnalizadorFalso).muestras = 0.2;
+    expect(altavoz.nivel()).toBeGreaterThan(0);
+    (contexto.fuentes[1] as FuenteFalsa).acabar();
+    expect(altavoz.nivel()).toBe(0);
+    altavoz.empezar(OTRO);
+    altavoz.agregar(bytes(2));
+    altavoz.terminar(OTRO, 1);
+    await pausa();
+    expect(altavoz.nivel()).toBeGreaterThan(0);
+    altavoz.callar();
+    expect(altavoz.nivel()).toBe(0);
+    expect(contexto.analizadores).toHaveLength(1);
   });
 });

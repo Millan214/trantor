@@ -21,23 +21,23 @@ function bloqueDeMenosMovimiento(): string {
 }
 
 describe("animación del botón", () => {
-  it("dibuja el aura del botón con elementos decorativos que los lectores de pantalla ignoran", () => {
+  it("rodea el botón con el anillo de voice-ring, decorativo, sin cambiar el botón", () => {
     render(<BotonHablar proyecto={null} alSalir={vi.fn()} comprobarSesion={vi.fn(async () => undefined)} alProyectoDesconocido={vi.fn()} dependencias={vozFalsa().dependencias} />);
     const aura = document.querySelector(".aura");
     expect(aura).not.toBeNull();
-    const anillos = Array.from(document.querySelectorAll(".aura-anillo"));
-    expect(anillos.length).toBeGreaterThan(0);
-    expect(anillos.every((anillo) => anillo.getAttribute("aria-hidden") === "true")).toBe(true);
     expect(aura?.hasAttribute("aria-hidden")).toBe(false);
     expect(aura?.getAttribute("data-fase")).toBe("reposo");
-    expect(screen.getByRole("button", { name: "Hablar" }).closest(".aura")).toBe(aura);
+    const anillo = aura?.querySelector(".anillo-voz");
+    expect(anillo?.getAttribute("aria-hidden")).toBe("true");
+    expect(anillo?.querySelector("canvas")).not.toBeNull();
+    const boton = screen.getByRole("button", { name: "Hablar" });
+    expect(boton.closest(".aura")).toBe(aura);
+    expect(anillo?.contains(boton)).toBe(false);
+    expect(document.querySelectorAll(".aura-anillo")).toHaveLength(0);
   });
 
-  it("anima la escucha y la espera solo con CSS del archivo", () => {
-    expect(CSS).toMatch(/@keyframes latido/);
-    expect(CSS).toMatch(/@keyframes respiracion/);
-    expect(CSS).toMatch(/\.aura\[data-fase="escuchando"\][^{]*\{[^}]*animation:[^}]*latido/);
-    expect(CSS).toMatch(/\.aura\[data-fase="pensando"\][^{]*\{[^}]*animation:[^}]*respiracion/);
+  it("ya no anima anillos en CSS: el movimiento lo pone el anillo", () => {
+    expect(CSS).not.toMatch(/\.aura-anillo|@keyframes latido|@keyframes respiracion/);
   });
 
   it("respeta prefers-reduced-motion quitando animaciones y transiciones", () => {
@@ -46,16 +46,22 @@ describe("animación del botón", () => {
     expect(bloque).toMatch(/transition:\s*none/);
   });
 
-  it("no usa atributos style de React ni voice-glow, y solo grabadora.ts pide el micrófono", () => {
+  it("no usa atributos style de React, ni voice-glow ni useMicrophone, y solo grabadora.ts pide el micrófono", () => {
     const archivos = fuentes(join(RAIZ, "src"));
     for (const archivo of archivos) {
       const texto = readFileSync(archivo, "utf8");
       expect(texto, archivo).not.toMatch(/style=\{/);
       expect(texto, archivo).not.toMatch(/dangerouslySetInnerHTML|innerHTML/);
-      expect(texto, archivo).not.toMatch(/voice-glow|useMicrophone/);
+      expect(texto, archivo).not.toMatch(/voice-glow|useMicrophone|hoverBend/);
       if (!archivo.endsWith("grabadora.ts")) expect(texto, archivo).not.toMatch(/getUserMedia/);
     }
     const paquete = JSON.parse(readFileSync(join(RAIZ, "package.json"), "utf8")) as { dependencies: Record<string, string> };
-    expect(Object.keys(paquete.dependencies).sort()).toEqual(["react", "react-dom"]);
+    expect(Object.keys(paquete.dependencies).sort()).toEqual(["react", "react-dom", "voice-ring"]);
+    expect(paquete.dependencies["voice-ring"]).toBe("0.2.0");
+  });
+
+  it("solo AnilloDeVoz importa voice-ring", () => {
+    const importan = fuentes(join(RAIZ, "src")).filter((archivo) => /from "voice-ring"/.test(readFileSync(archivo, "utf8")));
+    expect(importan.map((archivo) => archivo.replace(/\\/g, "/").split("/src/")[1])).toEqual(["componentes/AnilloDeVoz.tsx"]);
   });
 });

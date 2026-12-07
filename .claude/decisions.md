@@ -84,9 +84,11 @@ Cada decisión con su fecha y su porqué. Las de diseño importantes pasan antes
   - **Condiciones:** el audio de voz sale a un tercero (aceptado por la persona al elegir esta opción); entrenamiento desactivado en «Data use» de ElevenLabs antes del uso real; no dictar secretos; el texto transcrito llega al agente como dato (RS9); un cuadro de texto en la PWA cuando falle la transcripción. El dictado del navegador (audio a Google) no se usa salvo que la persona lo pida.
   - **Medido el 2026-12-07 en la cuenta (Starter):** Scribe v2 por lotes gastó 15 créditos por 52,8 s de audio (~17 créditos/min) y tardó 1,6 s; Flash v2.5 gastó 166 créditos por 831 caracteres (0,2 por carácter). Vale la lectura de `/pricing/api`, así que el proveedor es **Scribe por lotes** y Groq queda descartado por ahora. Con 30 000 créditos, 10 min de dictado al día gastan ~5 100 al mes y dejan para unas 14 respuestas de 300 caracteres al día.
   - Análisis en `docs/decisiones/2026-12-07-voz-transcripcion-y-respaldo.md`.
+- **2026-12-07. Anillo `voice-ring` de libraries.dev alrededor del botón de hablar.** A petición de la persona («implementa libraries.dev»). `voice-ring@0.2.0` (MIT), versión fijada y código revisado (RS10): sin peticiones de red, sin `<style>` en línea ni workers, compatible con la CSP `style-src 'self'`. Se le pasan el `MediaStream` de la grabación y el nivel del altavoz; nunca su `useMicrophone`. `voice-glow` sigue descartado porque inserta un `<style>` en línea que la CSP bloquea, y `thinking-orbs` por lo mismo. Detalle en `docs/specs/2026-12-07-voz-visual.md`.
 
 ## Pendientes
 
+- **¿`voice-glow` pese a la CSP?** Opciones: permitir estilos en línea (debilita la CSP de toda la PWA), permitirlo por hash (frágil), mantener un parche del paquete (RS10) o seguir con el anillo y el brillo CSS propios. Detalle en `docs/specs/2026-12-07-voz-visual.md`.
 - **Dónde vive la pieza de fusión y redespliegue (RS2).** Propuesta: un repositorio aparte que Giskard no pueda modificar.
 - **Cómo escribe el agente en la bóveda (F2.6).** ¿La pieza de RS2 fusiona las notas del repositorio aparte sin preguntar, o el agente escribe directamente en `boveda` con las copias de RS7 como protección?
 - **Quién escribe la memoria en Railway (RF11, RS4, RS5, RS9).** Hay dos opciones:

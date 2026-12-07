@@ -39,6 +39,7 @@ export interface Voz {
   vozLocalDisponible: boolean;
   elegirVoz: (preferencia: PreferenciaDeVoz) => void;
   callar: () => void;
+  nivelDelAltavoz: () => number;
 }
 
 const DEPENDENCIAS: DependenciasDeVoz = {
@@ -390,5 +391,7 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
 
   const alternarEscritura = useCallback((): void => despachar({ tipo: "alternar-escritura" }), []);
 
-  return { estado, stream, pulsar, enviarTexto, alternarEscritura, preferencia, vozLocalDisponible, elegirVoz, callar };
+  const nivelDelAltavoz = useCallback((): number => altavoz.current?.nivel() ?? 0, []);
+
+  return { estado, stream, pulsar, enviarTexto, alternarEscritura, preferencia, vozLocalDisponible, elegirVoz, callar, nivelDelAltavoz };
 }

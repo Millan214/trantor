@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { AnilloDeVoz } from "./AnilloDeVoz";
 import { CuadroDeTexto } from "./CuadroDeTexto";
 import { useVoz } from "../voz/useVoz";
 import type { DependenciasDeVoz } from "../voz/useVoz";
@@ -48,7 +49,7 @@ const SIN_VOZ_LOCAL = "Este móvil no tiene una voz en español.";
 const ACTIVAS: ReadonlySet<FaseDeVoz> = new Set(["reposo", "escuchando", "error"]);
 
 export function BotonHablar({ proyecto, alSalir, comprobarSesion, alProyectoDesconocido, dependencias }: Propiedades) {
-  const { estado, pulsar, enviarTexto, alternarEscritura, preferencia, vozLocalDisponible, elegirVoz, callar } = useVoz({
+  const { estado, stream, pulsar, enviarTexto, alternarEscritura, preferencia, vozLocalDisponible, elegirVoz, callar, nivelDelAltavoz } = useVoz({
     proyecto,
     alSalir,
     comprobarSesion,
@@ -65,8 +66,7 @@ export function BotonHablar({ proyecto, alSalir, comprobarSesion, alProyectoDesc
   return (
     <section className="hablar" aria-label="Hablar con Giskard">
       <div className="aura" data-fase={estado.fase}>
-        <span className="aura-anillo" aria-hidden="true" />
-        <span className="aura-anillo aura-anillo-segundo" aria-hidden="true" />
+        <AnilloDeVoz estado={estado} stream={stream} nivelDelAltavoz={nivelDelAltavoz} />
         <button type="button" className="boton-hablar" aria-pressed={escuchando} disabled={!ACTIVAS.has(estado.fase)} onClick={pulsar}>
           {ETIQUETAS[estado.fase]}
         </button>
