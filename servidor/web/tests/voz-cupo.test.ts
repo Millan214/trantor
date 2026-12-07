@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CupoDeTranscripcion, diaDeMadrid } from "../src/voz/cupo.js";
+import { CupoDeTranscripcion, CupoDeVoz, CupoDiario, diaDeMadrid } from "../src/voz/cupo.js";
 
 const MEDIODIA = Date.parse("2026-12-07T12:00:00Z");
 const NOCHE_EN_MADRID = Date.parse("2026-12-07T22:59:59Z");
@@ -104,4 +104,42 @@ test("las reservas a la vez no se pasan del tope", async () => {
   const resultados = await Promise.all(Array.from({ length: 10 }, () => cupo.reservar(10, MEDIODIA)));
   assert.equal(resultados.filter((resultado) => resultado === "ok").length, 6);
   assert.equal(cupo.hoy(MEDIODIA), 60);
+});
+
+test("lee el archivo de transcripción que escribía F2.3", async () => {
+  await writeFile(join(carpeta, "consumo-stt.json"), JSON.stringify({ version: 1, dia: "2026-12-07", segundos: 590 }), { mode: 0o600 });
+  const cupo = await CupoDeTranscripcion.abrir(carpeta, 10);
+  assert.equal(cupo.hoy(MEDIODIA), 590);
+  assert.equal(await cupo.reservar(11, MEDIODIA), "tope-diario");
+  assert.equal(await cupo.reservar(10, MEDIODIA), "ok");
+  await writeFile(join(carpeta, "consumo-stt.json"), JSON.stringify({ version: 1, dia: "2026-12-07", segundos: 1, ilegible: true }), { mode: 0o600 });
+  const marcado = await CupoDeTranscripcion.abrir(carpeta, 10);
+  assert.equal(await marcado.reservar(1, MEDIODIA), "ok");
+});
+
+test("el cupo de voz cuenta caracteres en su propio archivo", async () => {
+  const transcripcion = await CupoDeTranscripcion.abrir(carpeta, 1);
+  const voz = await CupoDeVoz.abrir(carpeta, 300);
+  assert.equal(await voz.reservar(250, MEDIODIA), "ok");
+  assert.equal(await voz.reservar(51, MEDIODIA), "tope-diario");
+  assert.equal(await voz.reservar(50, MEDIODIA), "ok");
+  assert.equal(transcripcion.hoy(MEDIODIA), 0);
+  const ruta = join(carpeta, "consumo-tts.json");
+  assert.deepEqual(JSON.parse(await readFile(ruta, "utf8")), { version: 1, dia: "2026-12-07", caracteres: 300 });
+  if (process.platform !== "win32") assert.equal((await stat(ruta)).mode & 0o777, 0o600);
+  const reiniciado = await CupoDeVoz.abrir(carpeta, 300);
+  assert.equal(reiniciado.hoy(MEDIODIA), 300);
+});
+
+test("el cupo de voz no acepta un archivo con el campo de la transcripción", async () => {
+  await writeFile(join(carpeta, "consumo-tts.json"), JSON.stringify({ version: 1, dia: "2026-12-07", segundos: 3 }), { mode: 0o600 });
+  const voz = await CupoDeVoz.abrir(carpeta, 300);
+  assert.equal(await voz.reservar(1, MEDIODIA), "cupo-ilegible");
+});
+
+test("un cupo diario genérico con su archivo, su campo y su tope", async () => {
+  const cupo = await CupoDiario.abrir(carpeta, { archivo: "consumo-prueba.json", campo: "unidades", tope: 5 });
+  assert.equal(await cupo.reservar(5, MEDIODIA), "ok");
+  assert.equal(await cupo.reservar(1, MEDIODIA), "tope-diario");
+  assert.deepEqual(JSON.parse(await readFile(join(carpeta, "consumo-prueba.json"), "utf8")), { version: 1, dia: "2026-12-07", unidades: 5 });
 });

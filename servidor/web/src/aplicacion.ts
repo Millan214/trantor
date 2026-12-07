@@ -13,7 +13,7 @@ import type { Catalogo } from "./catalogo.js";
 import { RegistroDeConexiones } from "./conversacion/conexiones.js";
 import { manejadorProvisional } from "./conversacion/provisional.js";
 import { LIMITES_POR_DEFECTO, registrarConversacion } from "./conversacion/socket.js";
-import type { LimitesDeConversacion, Transcripcion } from "./conversacion/socket.js";
+import type { LimitesDeConversacion, Sintesis, Transcripcion } from "./conversacion/socket.js";
 import type { ManejadorDeTurno } from "./conversacion/turno.js";
 import { CIERRES } from "./protocolo.js";
 import { codigoParaEstado, responderError } from "./errores.js";
@@ -32,6 +32,7 @@ export interface OpcionesDeAplicacion {
   ahora?: () => number;
   manejadorDeTurno?: ManejadorDeTurno;
   transcripcion?: Transcripcion | null;
+  sintesis?: Sintesis | null;
   registroDeVoz?: RegistroDeVoz;
   limitesDeConversacion?: Partial<LimitesDeConversacion>;
   carpetaPublica?: string;
@@ -105,6 +106,7 @@ export async function crearAplicacion(opciones: OpcionesDeAplicacion): Promise<A
     conexiones,
     manejador: opciones.manejadorDeTurno ?? manejadorProvisional,
     transcripcion: opciones.transcripcion ?? null,
+    sintesis: opciones.sintesis ?? null,
     registroDeVoz: opciones.registroDeVoz ?? (() => undefined),
     ahora,
     limites,

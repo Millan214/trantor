@@ -6,7 +6,7 @@ import WebSocket from "ws";
 import type { ManejadorDeTurno, PeticionDeTurno } from "../src/conversacion/turno.js";
 import type { Cupo, LimitesDeConversacion } from "../src/conversacion/socket.js";
 import type { Reserva } from "../src/voz/cupo.js";
-import type { UsoDeVoz } from "../src/voz/registro-voz.js";
+import type { UsoDeSintesis, UsoDeVoz } from "../src/voz/registro-voz.js";
 import { ErrorDeTranscripcion } from "../src/voz/transcriptor.js";
 import type { Transcriptor } from "../src/voz/transcriptor.js";
 import { INACTIVIDAD_MS } from "../src/acceso/tokens.js";
@@ -21,7 +21,7 @@ let token: string;
 let turnos: PeticionDeTurno[];
 let audios: { audio: string; formato: string }[];
 let reservas: number[];
-let usos: UsoDeVoz[];
+let usos: (UsoDeVoz | UsoDeSintesis)[];
 let abiertos: WebSocket[];
 
 interface Preparacion {
@@ -217,7 +217,7 @@ test("muchos bytes en poco tiempo reservan los segundos que podrían durar a 16 
   fin(socket, ID, 1000);
   await leer();
   assert.deepEqual(reservas, [100]);
-  assert.equal(usos[0]?.segundos, 100);
+  assert.equal((usos[0] as UsoDeVoz | undefined)?.segundos, 100);
 });
 
 test("un cupo ilegible responde tope-diario pero queda registrado aparte", async () => {

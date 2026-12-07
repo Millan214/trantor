@@ -12,9 +12,11 @@ VOLUMEN="trantor-web-prueba-$$"
 CLAVE_TS_FALSA="tskey-auth-kfalsa-QueNoDebeSalir0123"
 SECRETO_FALSO="secreto_falso_que_no_debe_salir-0123456789abcdef"
 CLAVE_STT_FALSA="sk_clave_stt_falsa_QueNoDebeSalir0123456789"
+CLAVE_TTS_FALSA="sk_clave_tts_falsa_QueNoDebeSalir0123456789"
+VOZ_FALSA="VozFalsaDePrueba0123"
 NODE_WEB="node /opt/web/dist/web/src/principal.js"
 FALLOS=0
-unset TS_AUTHKEY TS_HOSTNAME EMPAREJAMIENTO_LIBRE_HASTA CLAVE_ELEVENLABS_STT MINUTOS_STT_DIARIOS
+unset TS_AUTHKEY TS_HOSTNAME EMPAREJAMIENTO_LIBRE_HASTA CLAVE_ELEVENLABS_STT MINUTOS_STT_DIARIOS CLAVE_ELEVENLABS_TTS VOZ_ELEVENLABS CARACTERES_TTS_DIARIOS
 
 aprobar() { echo "ok    $1"; }
 suspender() { echo "FALLO $1"; FALLOS=$((FALLOS + 1)); }
@@ -95,7 +97,7 @@ rechaza_formato() {
   variable="$1"
   shift
   for malo in "$@"; do
-    salida="$(env "$variable=$malo" docker run --rm -e CLAVE_PRIVADA_WEB -e URL_AGENTE -e USUARIO_TAILSCALE -e TS_AUTHKEY -e TS_HOSTNAME -e EMPAREJAMIENTO_LIBRE_HASTA -e CLAVE_ELEVENLABS_STT -e MINUTOS_STT_DIARIOS "$IMAGEN" 2>&1)"
+    salida="$(env "$variable=$malo" docker run --rm -e CLAVE_PRIVADA_WEB -e URL_AGENTE -e USUARIO_TAILSCALE -e TS_AUTHKEY -e TS_HOSTNAME -e EMPAREJAMIENTO_LIBRE_HASTA -e CLAVE_ELEVENLABS_STT -e MINUTOS_STT_DIARIOS -e CLAVE_ELEVENLABS_TTS -e VOZ_ELEVENLABS -e CARACTERES_TTS_DIARIOS "$IMAGEN" 2>&1)"
     codigo=$?
     if [ "$codigo" -eq 64 ] && menciona "$salida" "$variable" && ! menciona "$salida" zqxw; then
       aprobar "rechaza $variable mal formada sin enseñar su valor ($(printf '%s' "$malo" | tr '\n\t' '  '))"
@@ -114,6 +116,23 @@ rechaza_formato USUARIO_TAILSCALE "zqxw zqxw" "zqxw@a.com,b@c.com" "zqxw" "@zqxw
 rechaza_formato EMPAREJAMIENTO_LIBRE_HASTA "zqxw" "2026-12-06 12:00 zqxw"
 rechaza_formato CLAVE_ELEVENLABS_STT "zqxw" "zqxw zqxw0123456789abcdefgh" "\"zqxw0123456789abcdefgh\"" "zqxw$(printf 'a%.0s' $(seq 200))" "$(printf 'zqxw0123456789abcdefgh\nzqxw')"
 rechaza_formato MINUTOS_STT_DIARIOS "zqxw" "0" "121" "1.5" "007" "-3"
+rechaza_formato CLAVE_ELEVENLABS_TTS "zqxw" "zqxw zqxw0123456789abcdefgh" "\"zqxw0123456789abcdefgh\"" "zqxw$(printf 'a%.0s' $(seq 200))" "$(printf 'zqxw0123456789abcdefgh\nzqxw')"
+rechaza_formato VOZ_ELEVENLABS "zqxw" "zqxw0123456789ab-" "zqxw 0123456789abcd" "zqxw$(printf 'a%.0s' $(seq 40))" "zqxw0123456789ab/.."
+rechaza_formato CARACTERES_TTS_DIARIOS "zqxw" "0" "99" "20001" "1.5" "0300" "-300" "100000"
+salida="$(docker run --rm -e CLAVE_PRIVADA_WEB -e URL_AGENTE -e USUARIO_TAILSCALE -e TS_AUTHKEY -e CLAVE_ELEVENLABS_TTS="$CLAVE_TTS_FALSA" "$IMAGEN" 2>&1)"
+codigo=$?
+if [ "$codigo" -eq 64 ] && menciona "$salida" VOZ_ELEVENLABS && ! menciona "$salida" "$CLAVE_TTS_FALSA"; then
+  aprobar "CLAVE_ELEVENLABS_TTS sin VOZ_ELEVENLABS no arranca y no enseña la clave"
+else
+  suspender "CLAVE_ELEVENLABS_TTS sin VOZ_ELEVENLABS: código $codigo, salida: $salida"
+fi
+salida="$(docker run --rm -e CLAVE_PRIVADA_WEB -e URL_AGENTE -e USUARIO_TAILSCALE -e TS_AUTHKEY -e CLAVE_ELEVENLABS_STT="$CLAVE_TTS_FALSA" -e CLAVE_ELEVENLABS_TTS="$CLAVE_TTS_FALSA" -e VOZ_ELEVENLABS="$VOZ_FALSA" "$IMAGEN" 2>&1)"
+codigo=$?
+if [ "$codigo" -eq 64 ] && menciona "$salida" CLAVE_ELEVENLABS_TTS && ! menciona "$salida" "$CLAVE_TTS_FALSA"; then
+  aprobar "CLAVE_ELEVENLABS_TTS igual que CLAVE_ELEVENLABS_STT no arranca y no enseña la clave"
+else
+  suspender "CLAVE_ELEVENLABS_TTS igual que la de STT: código $codigo, salida: $salida"
+fi
 unset TS_AUTHKEY
 
 salida="$(docker run --rm --entrypoint id "$IMAGEN" -u)"
@@ -176,7 +195,7 @@ fi
 
 docker volume create "$VOLUMEN" >/dev/null
 docker run --rm -v "$VOLUMEN":/datos --entrypoint sh "$IMAGEN" -c 'mkdir -p /datos/web /datos/de-root && touch /datos/de-root/nota && chown -R root:root /datos && chmod 0777 /datos/web && ln -s /etc/passwd /datos/enlace' >/dev/null 2>&1
-if ! docker run -d --name "$CONTENEDOR" -e CLAVE_PRIVADA_WEB -e URL_AGENTE -e USUARIO_TAILSCALE -e TS_AUTHKEY="$CLAVE_TS_FALSA" -e CLAVE_ELEVENLABS_STT="$CLAVE_STT_FALSA" -e MINUTOS_STT_DIARIOS=5 -v "$VOLUMEN":/datos "$IMAGEN_FALSA" >/dev/null; then
+if ! docker run -d --name "$CONTENEDOR" -e CLAVE_PRIVADA_WEB -e URL_AGENTE -e USUARIO_TAILSCALE -e TS_AUTHKEY="$CLAVE_TS_FALSA" -e CLAVE_ELEVENLABS_STT="$CLAVE_STT_FALSA" -e MINUTOS_STT_DIARIOS=5 -e CLAVE_ELEVENLABS_TTS="$CLAVE_TTS_FALSA" -e VOZ_ELEVENLABS="$VOZ_FALSA" -e CARACTERES_TTS_DIARIOS=2000 -v "$VOLUMEN":/datos "$IMAGEN_FALSA" >/dev/null; then
   echo "FALLO el contenedor con tailscale simulado no arranca"
   exit 1
 fi
@@ -228,8 +247,8 @@ fi
 
 pid_tailscaled="$(docker exec "$CONTENEDOR" sh -c 'for p in /proc/[0-9]*; do if tr "\0" " " < "$p/cmdline" 2>/dev/null | grep -q "^node -e .*createServer"; then basename "$p"; fi; done')"
 entorno_tailscaled="$(docker exec --user web "$CONTENEDOR" sh -c "tr '\0' '\n' < /proc/$pid_tailscaled/environ" 2>&1)"
-if contiene "$entorno_tailscaled" "NODE_ENV=production" && ! printf '%s\n' "$entorno_tailscaled" | grep -q -e '^CLAVE_PRIVADA_WEB=' -e '^TS_AUTHKEY=' -e '^CLAVE_ELEVENLABS_STT=' && ! menciona "$entorno_tailscaled" "$CLAVE_STT_FALSA"; then
-  aprobar "tailscaled arranca sin CLAVE_PRIVADA_WEB, TS_AUTHKEY ni CLAVE_ELEVENLABS_STT en su entorno"
+if contiene "$entorno_tailscaled" "NODE_ENV=production" && ! printf '%s\n' "$entorno_tailscaled" | grep -q -e '^CLAVE_PRIVADA_WEB=' -e '^TS_AUTHKEY=' -e '^CLAVE_ELEVENLABS_STT=' -e '^CLAVE_ELEVENLABS_TTS=' && ! menciona "$entorno_tailscaled" "$CLAVE_STT_FALSA" && ! menciona "$entorno_tailscaled" "$CLAVE_TTS_FALSA"; then
+  aprobar "tailscaled arranca sin CLAVE_PRIVADA_WEB, TS_AUTHKEY, CLAVE_ELEVENLABS_STT ni CLAVE_ELEVENLABS_TTS en su entorno"
 else
   suspender "entorno de tailscaled ($pid_tailscaled): $(printf '%s\n' "$entorno_tailscaled" | cut -d= -f1 | tr '\n' ' ')"
 fi
@@ -305,22 +324,28 @@ else
 fi
 
 lineas_de_orden="$(docker exec --user web "$CONTENEDOR" sh -c 'for p in /proc/[0-9]*; do tr "\0" " " < "$p/cmdline" 2>/dev/null; echo; done' 2>&1)"
-if menciona "$lineas_de_orden" "node /opt/web" && ! menciona "$lineas_de_orden" "$CLAVE_TS_FALSA" && ! menciona "$lineas_de_orden" "$CLAVE_PRIVADA_WEB" && ! menciona "$lineas_de_orden" "$CLAVE_STT_FALSA"; then
-  aprobar "ninguna línea de órdenes lleva TS_AUTHKEY, la clave privada ni CLAVE_ELEVENLABS_STT"
+if menciona "$lineas_de_orden" "node /opt/web" && ! menciona "$lineas_de_orden" "$CLAVE_TS_FALSA" && ! menciona "$lineas_de_orden" "$CLAVE_PRIVADA_WEB" && ! menciona "$lineas_de_orden" "$CLAVE_STT_FALSA" && ! menciona "$lineas_de_orden" "$CLAVE_TTS_FALSA"; then
+  aprobar "ninguna línea de órdenes lleva TS_AUTHKEY, la clave privada, CLAVE_ELEVENLABS_STT ni CLAVE_ELEVENLABS_TTS"
 else
   suspender "líneas de órdenes con claves: $lineas_de_orden"
 fi
 
-if docker logs "$CONTENEDOR" 2>&1 | grep -qF -e "$CLAVE_TS_FALSA" -e "$CLAVE_PRIVADA_WEB" -e "$CLAVE_STT_FALSA"; then
-  suspender "los registros enseñan TS_AUTHKEY, la clave privada o CLAVE_ELEVENLABS_STT"
+if docker logs "$CONTENEDOR" 2>&1 | grep -qF -e "$CLAVE_TS_FALSA" -e "$CLAVE_PRIVADA_WEB" -e "$CLAVE_STT_FALSA" -e "$CLAVE_TTS_FALSA"; then
+  suspender "los registros enseñan TS_AUTHKEY, la clave privada, CLAVE_ELEVENLABS_STT o CLAVE_ELEVENLABS_TTS"
 else
-  aprobar "los registros no enseñan TS_AUTHKEY, la clave privada ni CLAVE_ELEVENLABS_STT"
+  aprobar "los registros no enseñan TS_AUTHKEY, la clave privada, CLAVE_ELEVENLABS_STT ni CLAVE_ELEVENLABS_TTS"
 fi
 
 if contiene "$entorno_node" "CLAVE_ELEVENLABS_STT=$CLAVE_STT_FALSA" && docker logs "$CONTENEDOR" 2>&1 | grep -qx "voz: transcripción activa"; then
   aprobar "node recibe CLAVE_ELEVENLABS_STT y activa la transcripción"
 else
   suspender "node sin CLAVE_ELEVENLABS_STT o sin «voz: transcripción activa»: $(docker logs "$CONTENEDOR" 2>&1 | grep '^voz:')"
+fi
+
+if contiene "$entorno_node" "CLAVE_ELEVENLABS_TTS=$CLAVE_TTS_FALSA" && contiene "$entorno_node" "VOZ_ELEVENLABS=$VOZ_FALSA" && docker logs "$CONTENEDOR" 2>&1 | grep -qx "voz: síntesis activa"; then
+  aprobar "node recibe CLAVE_ELEVENLABS_TTS y VOZ_ELEVENLABS y activa la síntesis"
+else
+  suspender "node sin CLAVE_ELEVENLABS_TTS o sin «voz: síntesis activa»: $(docker logs "$CONTENEDOR" 2>&1 | grep '^voz:')"
 fi
 
 inicio="$(date +%s)"

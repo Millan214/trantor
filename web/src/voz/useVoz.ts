@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { quitarInvisibles } from "../protocolo";
 import type { MensajeServidor } from "../protocolo";
+import { crearAltavoz } from "./altavoz";
+import type { Altavoz, OyentesDeAltavoz } from "./altavoz";
 import { crearConexion } from "./conexion";
 import type { Conexion, MotivoDeCierre, OyentesDeConexion } from "./conexion";
 import { ErrorDeMicrofono, MENSAJES_DE_MICROFONO, abrirMicrofono } from "./grabadora";
@@ -12,6 +14,7 @@ export interface DependenciasDeVoz {
   abrirMicrofono: () => Promise<Microfono>;
   crearConexion: (oyentes: OyentesDeConexion) => Conexion;
   nuevoId: () => string;
+  crearAltavoz: (oyentes: OyentesDeAltavoz) => Altavoz;
 }
 
 export interface OpcionesDeVoz {
@@ -34,6 +37,7 @@ const DEPENDENCIAS: DependenciasDeVoz = {
   abrirMicrofono: () => abrirMicrofono(),
   crearConexion: (oyentes) => crearConexion(oyentes),
   nuevoId: () => crypto.randomUUID(),
+  crearAltavoz: (oyentes) => crearAltavoz(oyentes),
 };
 
 const SIN_CONEXION = "No hay conexión con el servidor.";
@@ -56,6 +60,8 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
   const microfono = useRef<Microfono | null>(null);
   const turno = useRef<string | null>(null);
   const montado = useRef(true);
+  const altavoz = useRef<Altavoz | null>(null);
+  const vozEsperada = useRef<string | null>(null);
 
   useEffect(() => {
     ultimas.current = opciones;
@@ -77,8 +83,50 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
     if (id !== null) conexion.current?.enviar({ tipo: "cancelar", id });
   }, [soltar]);
 
+  const obtenerAltavoz = useCallback((): Altavoz => {
+    altavoz.current ??= dependencias.crearAltavoz({
+      alSonar: (id) => despachar({ tipo: "voz-suena", turno: id }),
+      alAcabar: (id, sonado) => despachar({ tipo: "voz-acabada", turno: id, sonado }),
+    });
+    return altavoz.current;
+  }, [dependencias]);
+
+  const prepararVoz = useCallback((): void => {
+    vozEsperada.current = null;
+    const propio = obtenerAltavoz();
+    propio.desbloquear();
+    propio.callar();
+  }, [obtenerAltavoz]);
+
+  const atenderVoz = useCallback(
+    (mensaje: Extract<MensajeServidor, { tipo: "voz" | "voz-fin" | "voz-no" }>): void => {
+      if (mensaje.id !== vozEsperada.current) return;
+      if (mensaje.tipo === "voz") {
+        obtenerAltavoz().empezar(mensaje.id);
+        despachar({ tipo: "voz-preparada", turno: mensaje.id });
+        return;
+      }
+      if (mensaje.tipo === "voz-fin") {
+        obtenerAltavoz().terminar(mensaje.id, mensaje.bytes);
+        return;
+      }
+      vozEsperada.current = null;
+      altavoz.current?.callar();
+      despachar({ tipo: "voz-no", turno: mensaje.id, motivo: mensaje.motivo });
+    },
+    [obtenerAltavoz],
+  );
+
+  const alAudio = useCallback((trozo: ArrayBuffer): void => {
+    altavoz.current?.agregar(trozo);
+  }, []);
+
   const alMensaje = useCallback(
     (mensaje: MensajeServidor): void => {
+      if (mensaje.tipo === "voz" || mensaje.tipo === "voz-fin" || mensaje.tipo === "voz-no") {
+        atenderVoz(mensaje);
+        return;
+      }
       if (mensaje.tipo === "estado") {
         if (mensaje.estado === "pensando") despachar({ tipo: "pensando", turno: mensaje.id });
         if (mensaje.estado === "transcribiendo") despachar({ tipo: "transcribiendo", turno: mensaje.id });
@@ -89,6 +137,7 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
         return;
       }
       if (mensaje.tipo === "respuesta") {
+        vozEsperada.current = mensaje.id;
         despachar({ tipo: "respuesta", turno: mensaje.id, texto: mensaje.texto });
         return;
       }
@@ -96,7 +145,7 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
       if (mensaje.codigo === "proyecto-desconocido") ultimas.current.alProyectoDesconocido();
       despachar({ tipo: "error-de-turno", turno: mensaje.id, codigo: mensaje.codigo, mensaje: mensaje.mensaje });
     },
-    [cancelar],
+    [cancelar, atenderVoz],
   );
 
   const alCerrar = useCallback(
@@ -120,11 +169,13 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
       anterior?.parar();
       conexion.current?.cerrar();
       conexion.current = null;
+      vozEsperada.current = null;
+      altavoz.current?.callar();
     };
   }, [soltar]);
 
   const asegurarConexion = useCallback(async (): Promise<Conexion> => {
-    conexion.current ??= dependencias.crearConexion({ alMensaje, alCerrar });
+    conexion.current ??= dependencias.crearConexion({ alMensaje, alCerrar, alAudio });
     const abierta = conexion.current;
     try {
       await abierta.abrir();
@@ -133,7 +184,7 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
       throw error;
     }
     return abierta;
-  }, [dependencias, alMensaje, alCerrar]);
+  }, [dependencias, alMensaje, alCerrar, alAudio]);
 
   const terminarTurno = useCallback(
     (id: string, motivo: MotivoDeFin): void => {
@@ -211,6 +262,7 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
 
   const pulsar = useCallback((): void => {
     const fase = actual.current.fase;
+    if (fase === "escuchando" || fase === "reposo" || fase === "error") prepararVoz();
     if (fase === "escuchando") {
       despachar({ tipo: "pulsar" });
       microfono.current?.parar();
@@ -219,13 +271,14 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
     if (fase !== "reposo" && fase !== "error") return;
     actual.current = { ...actual.current, fase: "pidiendo-permiso" };
     void empezar();
-  }, [empezar]);
+  }, [empezar, prepararVoz]);
 
   const enviarTexto = useCallback(
     async (crudo: string): Promise<boolean> => {
       const texto = prepararTexto(crudo);
       const fase = actual.current.fase;
       if (texto === "" || (fase !== "reposo" && fase !== "error")) return false;
+      prepararVoz();
       const id = dependencias.nuevoId();
       actual.current = { ...actual.current, fase: "pensando" };
       despachar({ tipo: "texto-enviado", turno: id });
@@ -245,7 +298,7 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
       }
       return true;
     },
-    [dependencias, asegurarConexion],
+    [dependencias, asegurarConexion, prepararVoz],
   );
 
   const alternarEscritura = useCallback((): void => despachar({ tipo: "alternar-escritura" }), []);

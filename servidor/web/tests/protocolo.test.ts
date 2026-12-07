@@ -106,3 +106,13 @@ for (const [descripcion, texto] of [
     assert.equal(analizarMensajeCliente(texto), null);
   });
 }
+
+test("la voz de salida tiene formato, tamaños y motivos cerrados", async () => {
+  const protocolo = await import("../src/protocolo.js");
+  assert.equal(protocolo.FORMATO_DE_VOZ, "audio/mpeg");
+  assert.equal(protocolo.TRAMA_DE_VOZ, 16 * 1024);
+  assert.equal(protocolo.MAXIMO_VOZ, 1024 * 1024);
+  assert.ok(protocolo.TRAMA_DE_VOZ <= LIMITES.trama);
+  assert.deepEqual([...protocolo.MOTIVOS_SIN_VOZ], ["sin-creditos", "tope-diario", "fallida", "sin-sintetizador"]);
+  for (const motivo of protocolo.MOTIVOS_SIN_VOZ) assert.ok(protocolo.AVISOS_SIN_VOZ[motivo].length > 0, motivo);
+});

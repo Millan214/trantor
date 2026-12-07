@@ -54,6 +54,20 @@ export const LIMITES = {
 
 export const CIERRES = { revocado: 4001, caducado: 4002 } as const;
 
+export const FORMATO_DE_VOZ = "audio/mpeg";
+export const TRAMA_DE_VOZ = 16 * 1024;
+export const MAXIMO_VOZ = 1024 * 1024;
+export const MOTIVOS_SIN_VOZ = ["sin-creditos", "tope-diario", "fallida", "sin-sintetizador"] as const;
+
+export type MotivoSinVoz = (typeof MOTIVOS_SIN_VOZ)[number];
+
+export const AVISOS_SIN_VOZ: Readonly<Record<MotivoSinVoz, string>> = {
+  "sin-creditos": "Se han acabado los créditos de la voz. La respuesta está escrita.",
+  "tope-diario": "Hoy ya he hablado todo lo permitido. La respuesta está escrita.",
+  fallida: "No he podido leer la respuesta en voz alta.",
+  "sin-sintetizador": "La voz de salida no está activada.",
+};
+
 export const MAXIMO_PROYECTO = 60;
 export const MAXIMO_TEXTO = 2000;
 const MAXIMO_MENSAJE = 8192;
@@ -72,6 +86,9 @@ export type MensajeServidor =
   | { tipo: "estado"; id: string; estado: Estado }
   | { tipo: "transcripcion"; id: string; texto: string }
   | { tipo: "respuesta"; id: string; texto: string }
+  | { tipo: "voz"; id: string; formato: typeof FORMATO_DE_VOZ }
+  | { tipo: "voz-fin"; id: string; bytes: number }
+  | { tipo: "voz-no"; id: string; motivo: MotivoSinVoz }
   | { tipo: "error"; id: string | null; codigo: CodigoDeErrorDeTurno; mensaje: string };
 
 function proyectoValido(proyecto: unknown): proyecto is string | null {
