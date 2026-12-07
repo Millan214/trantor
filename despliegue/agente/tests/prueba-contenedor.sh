@@ -276,7 +276,7 @@ else
   suspender "con una clave de ceros: código $codigo, salida: $salida"
 fi
 
-for variable in SECRETO_AGENTE CLAVE_PRIVADA_WEB CLAVE_ELEVENLABS_STT; do
+for variable in SECRETO_AGENTE CLAVE_PRIVADA_WEB CLAVE_ELEVENLABS_STT CLAVE_ELEVENLABS_TTS; do
   salida="$(docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e CLAVE_PUBLICA_WEB="$CLAVE_PUBLICA" -e "$variable=$SECRETO_FALSO" "$IMAGEN" true 2>&1)"
   codigo=$?
   if [ "$codigo" -ne 0 ] && menciona "$salida" "$variable" && ! menciona "$salida" "$SECRETO_FALSO"; then

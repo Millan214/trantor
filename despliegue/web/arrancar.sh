@@ -48,7 +48,7 @@ for variable in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY GH_TOKEN SECRETO_AGENT
   unset "$variable"
 done
 
-for variable in TS_AUTHKEY TS_HOSTNAME EMPAREJAMIENTO_LIBRE_HASTA CLAVE_ELEVENLABS_STT MINUTOS_STT_DIARIOS; do
+for variable in TS_AUTHKEY TS_HOSTNAME EMPAREJAMIENTO_LIBRE_HASTA CLAVE_ELEVENLABS_STT MINUTOS_STT_DIARIOS CLAVE_ELEVENLABS_TTS VOZ_ELEVENLABS CARACTERES_TTS_DIARIOS; do
   eval "valor=\${$variable:-}"
   [ -n "$valor" ] || unset "$variable"
 done
@@ -158,6 +158,45 @@ if [ -n "${MINUTOS_STT_DIARIOS:-}" ]; then
   esac
   if [ "${#MINUTOS_STT_DIARIOS}" -gt 3 ] || [ "$MINUTOS_STT_DIARIOS" -gt 120 ]; then
     fallar "MINUTOS_STT_DIARIOS debe ser un número entero de 1 a 120"
+  fi
+fi
+
+if [ -n "${CLAVE_ELEVENLABS_TTS:-}" ]; then
+  case "$CLAVE_ELEVENLABS_TTS" in
+    *[!A-Za-z0-9_-]*)
+      fallar "CLAVE_ELEVENLABS_TTS solo puede tener A-Z, a-z, 0-9, _ o -; vuelve a copiarla sin espacios ni comillas"
+      ;;
+  esac
+  if [ "${#CLAVE_ELEVENLABS_TTS}" -lt 20 ] || [ "${#CLAVE_ELEVENLABS_TTS}" -gt 200 ]; then
+    fallar "CLAVE_ELEVENLABS_TTS debe tener de 20 a 200 caracteres; vuelve a copiarla"
+  fi
+  if [ "$CLAVE_ELEVENLABS_TTS" = "${CLAVE_ELEVENLABS_STT:-}" ]; then
+    fallar "CLAVE_ELEVENLABS_TTS no puede ser la misma que CLAVE_ELEVENLABS_STT; crea una clave solo con Text to Speech y User"
+  fi
+  if [ -z "${VOZ_ELEVENLABS:-}" ]; then
+    fallar "falta VOZ_ELEVENLABS; es el identificador de la voz que usa CLAVE_ELEVENLABS_TTS"
+  fi
+fi
+
+if [ -n "${VOZ_ELEVENLABS:-}" ]; then
+  case "$VOZ_ELEVENLABS" in
+    *[!A-Za-z0-9]*)
+      fallar "VOZ_ELEVENLABS solo puede tener letras y números; vuelve a copiarla"
+      ;;
+  esac
+  if [ "${#VOZ_ELEVENLABS}" -lt 16 ] || [ "${#VOZ_ELEVENLABS}" -gt 40 ]; then
+    fallar "VOZ_ELEVENLABS debe tener de 16 a 40 letras o números"
+  fi
+fi
+
+if [ -n "${CARACTERES_TTS_DIARIOS:-}" ]; then
+  case "$CARACTERES_TTS_DIARIOS" in
+    0*|*[!0-9]*)
+      fallar "CARACTERES_TTS_DIARIOS debe ser un número entero de 100 a 20000"
+      ;;
+  esac
+  if [ "${#CARACTERES_TTS_DIARIOS}" -gt 5 ] || [ "$CARACTERES_TTS_DIARIOS" -lt 100 ] || [ "$CARACTERES_TTS_DIARIOS" -gt 20000 ]; then
+    fallar "CARACTERES_TTS_DIARIOS debe ser un número entero de 100 a 20000"
   fi
 fi
 
