@@ -44,7 +44,7 @@ export const MENSAJES_DE_ERROR: Readonly<Record<CodigoDeErrorDeTurno, string>> =
 
 export const LIMITES = {
   trama: 64 * 1024,
-  bytesPorTurno: 2 * 1024 * 1024,
+  bytesPorTurno: 1024 * 1024,
   duracionMs: 120_000,
   silencioMs: 10_000,
   turnosPorMinuto: 10,
@@ -58,6 +58,8 @@ export const MAXIMO_PROYECTO = 60;
 export const MAXIMO_TEXTO = 2000;
 const MAXIMO_MENSAJE = 8192;
 const CONTROL_SALVO_SALTO = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u;
+const HAY_INVISIBLES = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ud800-\udfff]/u;
+const INVISIBLES = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ud800-\udfff]/gu;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type MensajeCliente =
@@ -83,8 +85,12 @@ function formatoValido(formato: unknown): formato is Formato {
   return FORMATOS.some((valido) => valido === formato);
 }
 
+export function quitarInvisibles(texto: string): string {
+  return texto.replace(INVISIBLES, "").normalize("NFC");
+}
+
 function textoValido(texto: unknown): texto is string {
-  if (typeof texto !== "string" || CONTROL_SALVO_SALTO.test(texto)) return false;
+  if (typeof texto !== "string" || CONTROL_SALVO_SALTO.test(texto) || HAY_INVISIBLES.test(texto)) return false;
   const largo = Array.from(texto).length;
   return largo > 0 && largo <= MAXIMO_TEXTO;
 }
@@ -106,8 +112,9 @@ export function analizarMensajeCliente(texto: string): MensajeCliente | null {
   if (tipo === "inicio" && claves === "formato,id,proyecto,tipo" && proyectoValido(proyecto) && formatoValido(formato)) {
     return { tipo, id, proyecto, formato };
   }
-  if (tipo === "texto" && claves === "id,proyecto,texto,tipo" && proyectoValido(proyecto) && textoValido(contenido)) {
-    return { tipo, id, proyecto, texto: contenido };
+  const normalizado = typeof contenido === "string" && !HAY_INVISIBLES.test(contenido) ? contenido.normalize("NFC") : contenido;
+  if (tipo === "texto" && claves === "id,proyecto,texto,tipo" && proyectoValido(proyecto) && textoValido(normalizado)) {
+    return { tipo, id, proyecto, texto: normalizado };
   }
   return null;
 }

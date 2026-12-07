@@ -2,6 +2,7 @@ import { FORMATOS } from "../protocolo";
 import type { Formato } from "../protocolo";
 
 export const TROZO_MS = 500;
+export const BITS_POR_SEGUNDO = 16_000;
 export const DURACION_MAXIMA_MS = 120_000;
 
 export type MotivoDeFallo = "permiso" | "sin-microfono" | "formato" | "no-soportado" | "otro";
@@ -44,7 +45,7 @@ interface Grabador {
 }
 
 export interface ClaseDeGrabador {
-  new (stream: MediaStream, opciones: { mimeType: string }): Grabador;
+  new (stream: MediaStream, opciones: { mimeType: string; audioBitsPerSecond: number }): Grabador;
   isTypeSupported: (tipo: string) => boolean;
 }
 
@@ -125,7 +126,7 @@ export async function abrirMicrofono(entorno: EntornoDeGrabacion = entornoDelNav
       if (grabador !== null || terminado) return;
       oyentesActuales = oyentes;
       try {
-        grabador = new Grabador(stream, { mimeType: formato });
+        grabador = new Grabador(stream, { mimeType: formato, audioBitsPerSecond: BITS_POR_SEGUNDO });
       } catch {
         motivo = "fallo";
         terminar();

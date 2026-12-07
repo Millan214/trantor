@@ -233,6 +233,15 @@ describe("BotonHablar", () => {
     expect(cuadro().value).toBe("hola");
   });
 
+  it("quita los caracteres invisibles antes de enviar", async () => {
+    const voz = vozFalsa();
+    montar(voz);
+    fireEvent.click(screen.getByRole("button", { name: "Escribir" }));
+    fireEvent.change(cuadro(), { target: { value: "borra\u202e todo\u200b" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    await waitFor(() => expect(voz.enviados()[0]).toMatchObject({ tipo: "texto", texto: "borra todo" }));
+  });
+
   it("no envía un texto solo de espacios", () => {
     const voz = vozFalsa();
     montar(voz);

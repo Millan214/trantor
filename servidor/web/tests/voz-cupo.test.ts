@@ -77,12 +77,14 @@ for (const [descripcion, contenido] of [
   ["con un día mal escrito", JSON.stringify({ version: 1, dia: "7/12/2026", segundos: 3 })],
   ["con campos de más", JSON.stringify({ version: 1, dia: "2026-12-07", segundos: 3, extra: true })],
 ] as [string, string][]) {
-  test(`un archivo ${descripcion} deja el día de hoy agotado, también tras reiniciar, y mañana vuelve a empezar`, async () => {
+  test(`un archivo ${descripcion} deja el día de hoy agotado como cupo ilegible, también tras reiniciar, y mañana vuelve a empezar`, async () => {
     await writeFile(join(carpeta, "consumo-stt.json"), contenido, { mode: 0o600 });
     const cupo = await CupoDeTranscripcion.abrir(carpeta, 10);
-    assert.equal(await cupo.reservar(1, MEDIODIA), "tope-diario");
+    assert.equal(await cupo.reservar(1, MEDIODIA), "cupo-ilegible");
+    assert.equal(await cupo.reservar(1, MEDIODIA), "cupo-ilegible");
     const reiniciado = await CupoDeTranscripcion.abrir(carpeta, 10);
-    assert.equal(await reiniciado.reservar(1, MEDIODIA), "tope-diario");
+    assert.equal(await reiniciado.reservar(1, MEDIODIA), "cupo-ilegible");
+    assert.equal(await reiniciado.reservar(1, MANANA_EN_MADRID), "ok");
     assert.equal(await reiniciado.reservar(1, MANANA_EN_MADRID), "ok");
   });
 }

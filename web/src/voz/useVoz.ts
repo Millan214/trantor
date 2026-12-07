@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { quitarInvisibles } from "../protocolo";
 import type { MensajeServidor } from "../protocolo";
 import { crearConexion } from "./conexion";
 import type { Conexion, MotivoDeCierre, OyentesDeConexion } from "./conexion";
@@ -42,7 +43,7 @@ const SALTOS = /\r\n?/g;
 const CONTROL_SALVO_SALTO = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g;
 
 export function prepararTexto(texto: string): string {
-  return texto.replace(SALTOS, "\n").replace(CONTROL_SALVO_SALTO, " ").trim();
+  return quitarInvisibles(texto).replace(SALTOS, "\n").replace(CONTROL_SALVO_SALTO, " ").trim();
 }
 
 export function useVoz(opciones: OpcionesDeVoz): Voz {

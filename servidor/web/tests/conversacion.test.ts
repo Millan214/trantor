@@ -207,6 +207,32 @@ test("sin transcriptor, un turno de voz responde sin-transcriptor y el servidor 
   assert.deepEqual(await leer(), { tipo: "respuesta", id: OTRO, texto: "recibido hola" });
 });
 
+test("muchos bytes en poco tiempo reservan los segundos que podrían durar a 16 kbps", async () => {
+  await preparar();
+  const socket = await abrir();
+  const leer = lector(socket);
+  inicio(socket);
+  await leer();
+  for (let indice = 0; indice < 4; indice += 1) socket.send(Buffer.alloc(50_000));
+  fin(socket, ID, 1000);
+  await leer();
+  assert.deepEqual(reservas, [100]);
+  assert.equal(usos[0]?.segundos, 100);
+});
+
+test("un cupo ilegible responde tope-diario pero queda registrado aparte", async () => {
+  await preparar({ reserva: "cupo-ilegible" });
+  const socket = await abrir();
+  const leer = lector(socket);
+  inicio(socket);
+  await leer();
+  socket.send(Buffer.from("audio"));
+  fin(socket);
+  assert.equal((await leer()).codigo, "tope-diario");
+  assert.deepEqual(audios, []);
+  assert.equal(usos[0]?.motivo, "cupo-ilegible");
+});
+
 test("menos de medio segundo de audio es sin-voz y no gasta cupo", async () => {
   await preparar();
   const socket = await abrir();

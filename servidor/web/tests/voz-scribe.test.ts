@@ -82,6 +82,11 @@ test("quita los caracteres de control y corta a 2000 caracteres", async () => {
   assert.equal(Array.from(texto).length, 2000);
 });
 
+test("quita los caracteres de formato invisibles y normaliza a NFC", async () => {
+  const { fetch } = fetchFalso(() => json({ text: "borra\u202e todo\u200b cafe\u0301\ufeff" }));
+  assert.equal(await crearTranscriptorScribe({ clave: CLAVE, fetch }).transcribir(AUDIO, "audio/mp4", señal()), "borra todo café");
+});
+
 test("una transcripción vacía o solo con espacios devuelve texto vacío", async () => {
   const { fetch } = fetchFalso(() => json({ text: " \n\t " }));
   assert.equal(await crearTranscriptorScribe({ clave: CLAVE, fetch }).transcribir(AUDIO, "audio/mp4", señal()), "");

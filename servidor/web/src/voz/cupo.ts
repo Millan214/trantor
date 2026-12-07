@@ -4,11 +4,12 @@ import { open, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { CREAR_NUEVO, comprobarCarpeta, leerSinEnlaces } from "../acceso/carpeta.js";
 
-export type Reserva = "ok" | "tope-diario";
+export type Reserva = "ok" | "tope-diario" | "cupo-ilegible";
 
 interface Consumo {
   dia: string | null;
   segundos: number;
+  ilegible: boolean;
 }
 
 const ARCHIVO = "consumo-stt.json";
@@ -20,7 +21,7 @@ export function diaDeMadrid(ahora: number): string {
 }
 
 function analizar(texto: string | null): Consumo | null {
-  if (texto === null) return { dia: null, segundos: 0 };
+  if (texto === null) return { dia: null, segundos: 0, ilegible: false };
   let datos: unknown;
   try {
     datos = JSON.parse(texto);
@@ -28,11 +29,13 @@ function analizar(texto: string | null): Consumo | null {
     return null;
   }
   if (typeof datos !== "object" || datos === null || Array.isArray(datos)) return null;
-  const { version, dia, segundos } = datos as Record<string, unknown>;
-  if (Object.keys(datos).sort().join(",") !== "dia,segundos,version" || version !== 1) return null;
+  const { version, dia, segundos, ilegible } = datos as Record<string, unknown>;
+  const claves = Object.keys(datos).sort().join(",");
+  const conMarca = claves === "dia,ilegible,segundos,version" && ilegible === true;
+  if ((claves !== "dia,segundos,version" && !conMarca) || version !== 1) return null;
   if (typeof dia !== "string" || !DIA.test(dia)) return null;
   if (typeof segundos !== "number" || !Number.isSafeInteger(segundos) || segundos < 0) return null;
-  return { dia, segundos };
+  return { dia, segundos, ilegible: conMarca };
 }
 
 export class CupoDeTranscripcion {
@@ -49,7 +52,7 @@ export class CupoDeTranscripcion {
     await comprobarCarpeta(carpeta);
     const consumo = analizar(await leerSinEnlaces(join(carpeta, ARCHIVO)));
     const tope = minutosDiarios * 60;
-    return new CupoDeTranscripcion(carpeta, tope, consumo ?? { dia: null, segundos: tope }, consumo === null);
+    return new CupoDeTranscripcion(carpeta, tope, consumo ?? { dia: null, segundos: tope, ilegible: true }, consumo === null);
   }
 
   hoy(ahora: number): number {
@@ -61,13 +64,15 @@ export class CupoDeTranscripcion {
     const tarea = async (): Promise<Reserva> => {
       const dia = diaDeMadrid(ahora);
       if (this.agotadoSinDia) {
-        await this.escribir({ dia, segundos: this.tope });
+        const agotado = { dia, segundos: this.tope, ilegible: true };
+        await this.escribir(agotado);
         this.agotadoSinDia = false;
-        this.consumo = { dia, segundos: this.tope };
+        this.consumo = agotado;
       }
       const usados = this.hoy(ahora);
-      if (usados + segundos > this.tope) return "tope-diario";
-      const nuevo = { dia, segundos: usados + segundos };
+      const ilegibleHoy = this.consumo.ilegible && this.consumo.dia === dia;
+      if (usados + segundos > this.tope) return ilegibleHoy ? "cupo-ilegible" : "tope-diario";
+      const nuevo = { dia, segundos: usados + segundos, ilegible: false };
       await this.escribir(nuevo);
       this.consumo = nuevo;
       return "ok";
@@ -83,7 +88,8 @@ export class CupoDeTranscripcion {
     const archivo = await open(temporal, CREAR_NUEVO, 0o600);
     try {
       try {
-        await archivo.writeFile(JSON.stringify({ version: 1, dia: consumo.dia, segundos: consumo.segundos }), "utf8");
+        const marca = consumo.ilegible ? { ilegible: true } : {};
+        await archivo.writeFile(JSON.stringify({ version: 1, dia: consumo.dia, segundos: consumo.segundos, ...marca }), "utf8");
         await archivo.sync();
       } finally {
         await archivo.close();

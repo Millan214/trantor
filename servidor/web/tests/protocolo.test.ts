@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CODIGOS_CON_RESPALDO, CODIGOS_DE_ERROR, ESTADOS, FORMATOS, LIMITES, MAXIMO_TEXTO, MENSAJES_DE_ERROR, analizarMensajeCliente } from "../src/protocolo.js";
+import { CODIGOS_CON_RESPALDO, CODIGOS_DE_ERROR, ESTADOS, FORMATOS, LIMITES, MAXIMO_TEXTO, MENSAJES_DE_ERROR, analizarMensajeCliente, quitarInvisibles } from "../src/protocolo.js";
 
 const ID = "3f1c2a9e-8b7d-4c6e-9a5b-1d2e3f4a5b6c";
 
@@ -39,10 +39,25 @@ test("entiende un turno escrito con saltos de línea, hasta 2000 caracteres", ()
   assert.equal(analizarMensajeCliente(JSON.stringify({ tipo: "texto", id: ID, proyecto: null, texto: emojis }))?.tipo, "texto");
 });
 
+test("un turno escrito se normaliza a NFC", () => {
+  const mensaje = analizarMensajeCliente(JSON.stringify({ tipo: "texto", id: ID, proyecto: null, texto: "café" }));
+  assert.equal(mensaje?.tipo === "texto" ? mensaje.texto : null, "café");
+});
+
+for (const invisible of ["​", "‏", "‪", "‮", "⁠", "⁩", "﻿", "\ud800", "\udc00"]) {
+  test(`rechaza un turno escrito con el carácter invisible U+${invisible.charCodeAt(0).toString(16).toUpperCase()}`, () => {
+    assert.equal(analizarMensajeCliente(JSON.stringify({ tipo: "texto", id: ID, proyecto: null, texto: `hola${invisible}adiós` })), null);
+  });
+}
+
+test("quitarInvisibles quita los caracteres de formato y los sustitutos sueltos y normaliza a NFC", () => {
+  assert.equal(quitarInvisibles("a​b‮c⁦d﻿e\ud800f\udc00g café 😀"), "abcdefg café 😀");
+});
+
 test("los límites son los de la especificación", () => {
   assert.deepEqual(LIMITES, {
     trama: 64 * 1024,
-    bytesPorTurno: 2 * 1024 * 1024,
+    bytesPorTurno: 1024 * 1024,
     duracionMs: 120_000,
     silencioMs: 10_000,
     turnosPorMinuto: 10,

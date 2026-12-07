@@ -60,6 +60,7 @@ const DEMASIADOS_DATOS = 1009;
 const FALLO_INTERNO = 1011;
 const ERRORES_DEL_CLIENTE: ReadonlySet<CodigoDeErrorDeTurno> = new Set(["mensaje-invalido", "sin-turno"]);
 const MINIMO_DE_VOZ_MS = 500;
+const BYTES_POR_SEGUNDO_MINIMOS = 16_000 / 8;
 
 class ErrorDeTurno extends Error {
   constructor(readonly codigo: CodigoDeErrorDeTurno) {
@@ -246,7 +247,7 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
     const completo = turno.completar(ahora());
     soltarTurno();
     const transcripcion = opciones.transcripcion;
-    const segundos = Math.ceil(completo.duracionMs / 1000);
+    const segundos = Math.max(Math.ceil(completo.duracionMs / 1000), Math.ceil(completo.audio.length / BYTES_POR_SEGUNDO_MINIMOS));
     const registrar = (evento: UsoDeVoz["evento"], motivo: MotivoDeRechazo | null, ms = 0): void => {
       opciones.registroDeVoz({ evento, motivo, dispositivo: dispositivo.id, segundos, ms, hoy: transcripcion?.cupo.hoy(ahora()) ?? 0 });
     };
@@ -267,8 +268,9 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
         registrar("rechazada", "cancelada");
         throw new ErrorDeTurno("interno");
       }
-      if ((await transcripcion.cupo.reservar(segundos, ahora())) === "tope-diario") {
-        registrar("rechazada", "tope-diario");
+      const reserva = await transcripcion.cupo.reservar(segundos, ahora());
+      if (reserva !== "ok") {
+        registrar("rechazada", reserva);
         throw new ErrorDeTurno("tope-diario");
       }
       if (vigente()) enviar({ tipo: "estado", id, estado: "transcribiendo" });

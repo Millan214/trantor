@@ -1,4 +1,4 @@
-import { MAXIMO_TEXTO } from "../protocolo.js";
+import { MAXIMO_TEXTO, quitarInvisibles } from "../protocolo.js";
 import type { Formato } from "../protocolo.js";
 import { ErrorDeTranscripcion } from "./transcriptor.js";
 import type { FalloDeTranscripcion, Transcriptor } from "./transcriptor.js";
@@ -25,7 +25,7 @@ function falloPorEstado(estado: number): FalloDeTranscripcion {
 }
 
 export function limpiarTranscripcion(texto: string): string {
-  const limpio = texto.replace(CONTROL_SALVO_SALTO, "").trim();
+  const limpio = quitarInvisibles(texto.replace(CONTROL_SALVO_SALTO, "")).trim();
   return Array.from(limpio).slice(0, MAXIMO_TEXTO).join("").trim();
 }
 

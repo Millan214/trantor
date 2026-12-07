@@ -16,7 +16,7 @@ Decisión de partida: `.claude/decisions.md` (2026-12-07, voz) y `docs/decisione
 
 ### Protocolo
 
-- **Cliente, nuevo:** `{tipo:"texto", id, proyecto, texto}` con esas claves exactas. `texto` de 1 a `MAXIMO_TEXTO` = 2000 caracteres (contados con `Array.from`) y sin caracteres de control salvo `\n`. `MAXIMO_MENSAJE` pasa de 1024 a 8192 bytes.
+- **Cliente, nuevo:** `{tipo:"texto", id, proyecto, texto}` con esas claves exactas. `texto` de 1 a `MAXIMO_TEXTO` = 2000 caracteres (contados con `Array.from`) y sin caracteres de control salvo `\n` ni invisibles de formato (U+200B–U+200F, U+202A–U+202E, U+2060–U+2069, U+FEFF y sustitutos sueltos: se rechazan); se normaliza a NFC. La PWA los quita antes de enviar. `MAXIMO_MENSAJE` pasa de 1024 a 8192 bytes. `LIMITES.bytesPorTurno` baja de 2 MiB a 1 MiB: 120 s caben hasta unos 70 kbps.
 - **Servidor:** `ESTADOS` = `recibiendo | transcribiendo | pensando`. `{tipo:"transcripcion", id, texto}` se manda antes de `pensando`.
 - **Errores nuevos** con su frase en `MENSAJES_DE_ERROR`:
   - `sin-voz`: menos de 0,5 s de audio o transcripción vacía;
@@ -34,12 +34,16 @@ Decisión de partida: `.claude/decisions.md` (2026-12-07, voz) y `docs/decisione
 
 ### Cupo diario (RS8)
 
-`CupoDeTranscripcion` en `/datos/web/consumo-stt.json` (0600, temporal y `rename`, carpeta comprobada con `comprobarCarpeta` y lectura con `leerSinEnlaces`). El día es el de Europe/Madrid (`Intl`). Antes de llamar a Scribe reserva `ceil(ms/1000)` segundos; si no caben, `tope-diario`. Un fallo no devuelve lo reservado: el saldo de ElevenLabs no avisa a tiempo y es mejor quedarse corto. Si el archivo está corrupto, el día de hoy cuenta como agotado y el servicio sigue para turnos escritos.
+`CupoDeTranscripcion` en `/datos/web/consumo-stt.json` (0600, temporal y `rename`, carpeta comprobada con `comprobarCarpeta` y lectura con `leerSinEnlaces`). El día es el de Europe/Madrid (`Intl`). Antes de llamar a Scribe reserva `max(ceil(ms/1000), ceil(bytes/2000))` segundos: el tiempo de reloj del turno o lo que duraría ese audio a 16 kbps, lo que sea mayor. ElevenLabs cobra la duración real del audio, y sin la cuenta por bytes un cliente podría mandar 1 MiB en un segundo. La PWA pide a `MediaRecorder` 16 kbps (`audioBitsPerSecond`), así que con webm/opus la estimación casi coincide; si Safari graba AAC a más, se cuenta de más (falla cerrado). Riesgo que queda: un cliente que codifique a menos de 16 kbps puede gastar hasta ~2 veces lo contado por turno; el tope de créditos propio de la clave en ElevenLabs es la última barrera. Si no caben, `tope-diario`.
+
+**Sin devolución (decisión de seguridad, falla cerrado):** lo reservado no se devuelve aunque Scribe falle o el turno se cancele. El saldo de ElevenLabs tarda minutos en moverse y no se sabe si una petición fallida llegó a cobrarse, así que es mejor quedarse corto que pasarse.
+
+**Archivo ilegible (falla cerrado):** si `consumo-stt.json` está corrupto, el día de hoy cuenta como agotado (se guarda con la marca `ilegible`, también tras reiniciar) y al día siguiente vuelve a empezar. Al cliente le llega `tope-diario`, pero el registro dice `"motivo":"cupo-ilegible"` para distinguirlo. Los turnos escritos siguen.
 
 ### Transcriptor
 
 - Interfaz `Transcriptor { transcribir(audio, formato, señal) }` y `ErrorDeTranscripcion` con `fallo`: `sin-creditos`, `limitada`, `no-disponible`, `tiempo`, `respuesta`.
-- `crearTranscriptorScribe({clave, fetch, plazoMs: 30000})`: `POST https://api.elevenlabs.io/v1/speech-to-text`, cabecera `xi-api-key`, `FormData` con `file` (Blob del tipo grabado, `turno.webm` o `turno.mp4`), `model_id=scribe_v2`, `language_code=spa`, `tag_audio_events=false`, `diarize=false`. `AbortSignal.any` con el plazo. 401 y 402 → `sin-creditos`; 429 → `limitada`; 5xx y red → `no-disponible`. Respuesta de 256 KiB como mucho, `application/json`, con `text` de tipo texto; se recorta, se quitan los caracteres de control y se corta a `MAXIMO_TEXTO`. Vacío → `sin-voz`.
+- `crearTranscriptorScribe({clave, fetch, plazoMs: 30000})`: `POST https://api.elevenlabs.io/v1/speech-to-text`, cabecera `xi-api-key`, `FormData` con `file` (Blob del tipo grabado, `turno.webm` o `turno.mp4`), `model_id=scribe_v2`, `language_code=spa`, `tag_audio_events=false`, `diarize=false`. `AbortSignal.any` con el plazo. 401 y 402 → `sin-creditos`; 429 → `limitada`; 5xx y red → `no-disponible`. Respuesta de 256 KiB como mucho, `application/json`, con `text` de tipo texto; se quitan los caracteres de control y los invisibles de formato, se normaliza a NFC, se recorta y se corta a `MAXIMO_TEXTO`. Vacío → `sin-voz`.
 - **`keyterms` fuera por ahora.** La documentación dice «lista de textos» pero no cómo va en multipart, y además cobra un 20 % más por petición. Se prueba en la cuenta antes de añadirlo.
 
 ### Turno
