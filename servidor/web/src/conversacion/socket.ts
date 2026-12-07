@@ -263,6 +263,10 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
       return;
     }
     responder({ id, proyecto: completo.proyecto, origen: "voz" }, async (señal, vigente) => {
+      if (señal.aborted) {
+        registrar("rechazada", "cancelada");
+        throw new ErrorDeTurno("interno");
+      }
       if ((await transcripcion.cupo.reservar(segundos, ahora())) === "tope-diario") {
         registrar("rechazada", "tope-diario");
         throw new ErrorDeTurno("tope-diario");
