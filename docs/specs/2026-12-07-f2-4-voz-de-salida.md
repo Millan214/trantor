@@ -99,3 +99,13 @@ Una línea por respuesta con voz activa: `voz: {"evento":"hablada"|"sin-hablar",
 3. Si la consulta de suscripción funciona con una clave restringida a Text to Speech y User.
 4. Que Safari en iOS reproduzca tras `desbloquear()` aunque la respuesta tarde varios segundos en llegar.
 5. La latencia real desde Railway hasta el primer sonido.
+
+## Voces elegidas por la persona (2026-12-07)
+
+`VOZ_ELEVENLABS` en el servicio web es `aPujh6S6yqHdNZ7Rn18L`, narrador de España, la voz por defecto. Otras voces que le gustan, para un selector futuro:
+
+| Voice ID | Cómo es |
+| --- | --- |
+| `QtPMrakdgePQIUwOX7Ut` | Narrador grave, España |
+| `PRfCKe8kdrG3nuXOAnoH` | Oscura, de monstruo |
+| `QK4xDwo9ESPHA4JNUpX3` | Argentina |
