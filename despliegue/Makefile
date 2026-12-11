@@ -9,12 +9,13 @@ export MSYS_NO_PATHCONV := 1
 test:
 	sh agente/tests/prueba-contenedor.sh
 	sh agente/tests/prueba-enlace-proc.sh
+	sh agente/tests/prueba-permisos-boveda.sh
 	sh prueba-tailscale/tests/prueba-contenedor.sh
 	sh web/tests/prueba-contenedor.sh
 	@if command -v powershell >/dev/null 2>&1; then powershell -NoProfile -ExecutionPolicy Bypass -File copias/tests/prueba-copias.ps1; else echo "prueba-copias omitida: no hay powershell"; fi
 
 lint:
-	docker run --rm -v "$(CURDIR)/agente:/mnt" -w /mnt $(SHELLCHECK) entrypoint.sh credencial-github.sh sincronizar-repositorios.sh tests/prueba-contenedor.sh tests/prueba-enlace-proc.sh
+	docker run --rm -v "$(CURDIR)/agente:/mnt" -w /mnt $(SHELLCHECK) entrypoint.sh credencial-github.sh sincronizar-repositorios.sh tests/prueba-contenedor.sh tests/prueba-enlace-proc.sh tests/prueba-permisos-boveda.sh
 	docker run --rm -v "$(CURDIR)/prueba-tailscale:/mnt" -w /mnt $(SHELLCHECK) arrancar.sh tests/prueba-contenedor.sh
 	docker run --rm -v "$(CURDIR)/web:/mnt" -w /mnt $(SHELLCHECK) arrancar.sh arrancar-red.sh tests/prueba-contenedor.sh tests/tailscale-falso.sh
 	docker run --rm -i $(HADOLINT) hadolint --ignore DL3008 - < agente/Dockerfile

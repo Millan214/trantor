@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import WebSocket from "ws";
-import type { ManejadorDeTurno, PeticionDeTurno } from "../src/conversacion/turno.js";
+import { ErrorDeTurno } from "../src/conversacion/turno.js";
+import type { ManejadorDeTurno, PeticionDeTurno, RespuestaDelTurno } from "../src/conversacion/turno.js";
 import type { Cupo, LimitesDeConversacion } from "../src/conversacion/socket.js";
 import type { Reserva } from "../src/voz/cupo.js";
 import type { UsoDeSintesis, UsoDeVoz } from "../src/voz/registro-voz.js";
@@ -23,6 +24,10 @@ let audios: { audio: string; formato: string }[];
 let reservas: number[];
 let usos: (UsoDeVoz | UsoDeSintesis)[];
 let abiertos: WebSocket[];
+
+function soloTexto(texto: string): RespuestaDelTurno {
+  return { texto, archivos: [], aviso: null };
+}
 
 interface Preparacion {
   limites?: Partial<LimitesDeConversacion>;
@@ -59,7 +64,7 @@ async function preparar(preparacion: Preparacion = {}): Promise<void> {
       preparacion.manejador ??
       (async (peticion) => {
         turnos.push(peticion);
-        return `recibido ${peticion.texto}`;
+        return soloTexto(`recibido ${peticion.texto}`);
       }),
     transcripcion: transcriptor === null ? null : { transcriptor, cupo },
     registroDeVoz: (uso) => usos.push(uso),
@@ -178,19 +183,58 @@ test("un turno de voz: recibiendo, transcribiendo, transcripción, pensando y la
   assert.deepEqual({ ...usos[0], ms: 0 }, { evento: "transcrita", motivo: null, dispositivo: turnos[0]?.dispositivo, segundos: 3, ms: 0, hoy: 3 });
 });
 
-test("con el manejador provisional, un turno escrito se anota sin repetir el texto", async () => {
-  turnos = [];
-  abiertos = [];
-  entorno = await prepararEntorno();
-  token = await emparejarPrimero(entorno);
-  await entorno.aplicacion.listen({ host: "127.0.0.1", port: 0 });
-  url = `ws://127.0.0.1:${(entorno.aplicacion.server.address() as AddressInfo).port}/ws`;
+test("si el agente guarda archivos o avisa, manda boveda antes de la respuesta", async () => {
+  await preparar({ manejador: async () => ({ texto: "Apuntado.", archivos: ["00 Inbox/idea.md"], aviso: "sin-sincronizar" }) });
   const socket = await abrir();
   const leer = lector(socket);
-  escribir(socket, { texto: "apunta <b>esto</b>" });
+  escribir(socket);
   assert.deepEqual(await leer(), { tipo: "estado", id: ID, estado: "pensando" });
-  assert.deepEqual(await leer(), { tipo: "respuesta", id: ID, texto: "Anotado para «Inbox». El asistente responderá en F2.6." });
+  assert.deepEqual(await leer(), { tipo: "boveda", id: ID, archivos: ["00 Inbox/idea.md"], aviso: "sin-sincronizar" });
+  assert.deepEqual(await leer(), { tipo: "respuesta", id: ID, texto: "Apuntado." });
 });
+
+test("sin archivos ni aviso no manda boveda", async () => {
+  await preparar({ manejador: async () => soloTexto("Nada que guardar.") });
+  const socket = await abrir();
+  const leer = lector(socket);
+  escribir(socket);
+  await leer();
+  assert.deepEqual(await leer(), { tipo: "respuesta", id: ID, texto: "Nada que guardar." });
+});
+
+test("boveda lleva como mucho diez archivos", async () => {
+  const archivos = Array.from({ length: 12 }, (_, indice) => `00 Inbox/${indice}.md`);
+  await preparar({ manejador: async () => ({ texto: "Muchos.", archivos, aviso: null }) });
+  const socket = await abrir();
+  const leer = lector(socket);
+  escribir(socket);
+  await leer();
+  const boveda = await leer();
+  assert.equal(boveda.tipo, "boveda");
+  assert.deepEqual(boveda.archivos, archivos.slice(0, 10));
+});
+
+for (const [codigo, mensaje] of [
+  ["agente-ocupado", "Estoy con otra petición. Prueba en un momento."],
+  ["agente-no-disponible", "El asistente no está disponible ahora mismo."],
+  ["agente-fallido", "El asistente no ha podido terminar la petición."],
+  ["tope-de-turnos", "Hoy ya he atendido todas las peticiones permitidas."],
+] as const) {
+  test(`un ${codigo} del agente llega a la PWA con su mensaje y se puede seguir`, async () => {
+    await preparar({
+      manejador: async () => {
+        throw new ErrorDeTurno(codigo);
+      },
+    });
+    const socket = await abrir();
+    const leer = lector(socket);
+    escribir(socket);
+    await leer();
+    assert.deepEqual(await leer(), { tipo: "error", id: ID, codigo, mensaje });
+    inicio(socket, { id: OTRO });
+    assert.equal((await leer()).estado, "recibiendo");
+  });
+}
 
 test("sin transcriptor, un turno de voz responde sin-transcriptor y el servidor sigue con texto", async () => {
   await preparar({ transcriptor: null });
@@ -440,7 +484,7 @@ test("cancelar descarta el turno", async () => {
 });
 
 test("mientras piensa no admite otro turno", async () => {
-  let soltar: (texto: string) => void = () => undefined;
+  let soltar: (respuesta: RespuestaDelTurno) => void = () => undefined;
   await preparar({ manejador: () => new Promise((resolver) => (soltar = resolver)) });
   const socket = await abrir();
   const leer = lector(socket);
@@ -453,7 +497,7 @@ test("mientras piensa no admite otro turno", async () => {
   await leer();
   inicio(socket, { id: OTRO });
   assert.equal((await leer()).codigo, "turno-abierto");
-  soltar("listo");
+  soltar(soloTexto("listo"));
   assert.deepEqual(await leer(), { tipo: "respuesta", id: ID, texto: "listo" });
 });
 

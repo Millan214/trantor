@@ -82,7 +82,7 @@ async function preparar(preparacion: Preparacion = {}): Promise<void> {
     },
   };
   entorno = await prepararEntorno({
-    manejadorDeTurno: preparacion.manejador ?? (async (peticion) => `  Has dicho ${peticion.texto}.  `),
+    manejadorDeTurno: preparacion.manejador ?? (async (peticion) => ({ texto: `  Has dicho ${peticion.texto}.  `, archivos: [], aviso: null })),
     sintesis: preparacion.sintesis === "ninguna" ? null : sintesis,
     registroDeVoz: (uso) => usos.push(uso),
   });
@@ -344,7 +344,7 @@ test("cerrar el socket corta la voz", async () => {
 });
 
 test("una respuesta que solo tiene marcas no se habla ni se registra", async () => {
-  await preparar({ manejador: async () => "** __ ``" });
+  await preparar({ manejador: async () => ({ texto: "** __ ``", archivos: [], aviso: null }) });
   const socket = await abrir();
   const { leer, todo } = lector(socket);
   escribir(socket);
@@ -356,7 +356,7 @@ test("una respuesta que solo tiene marcas no se habla ni se registra", async () 
 });
 
 test("el registro de la síntesis no lleva el texto", async () => {
-  await preparar({ manejador: async () => "mi contraseña es zqxw" });
+  await preparar({ manejador: async () => ({ texto: "mi contraseña es zqxw", archivos: [], aviso: null }) });
   const socket = await abrir();
   const { leer } = lector(socket);
   escribir(socket);

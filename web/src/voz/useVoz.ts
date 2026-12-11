@@ -226,6 +226,10 @@ export function useVoz(opciones: OpcionesDeVoz): Voz {
         atenderRespuesta(mensaje.id, mensaje.texto);
         return;
       }
+      if (mensaje.tipo === "boveda") {
+        despachar({ tipo: "boveda", turno: mensaje.id, archivos: mensaje.archivos, aviso: mensaje.aviso });
+        return;
+      }
       if (mensaje.id !== null && mensaje.id === turno.current) cancelar();
       if (mensaje.codigo === "proyecto-desconocido") ultimas.current.alProyectoDesconocido();
       despachar({ tipo: "error-de-turno", turno: mensaje.id, codigo: mensaje.codigo, mensaje: mensaje.mensaje });

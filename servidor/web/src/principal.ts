@@ -11,6 +11,7 @@ import { ErrorDelAgente, crearClienteAgente } from "./cliente-agente.js";
 import { ErrorDeConfiguracion, leerConfiguracion } from "./configuracion.js";
 import type { Configuracion } from "./configuracion.js";
 import { escuchar } from "./escucha.js";
+import { crearManejadorAgente } from "./conversacion/manejador-agente.js";
 import type { Sintesis, Transcripcion } from "./conversacion/socket.js";
 import { CupoDeTranscripcion, CupoDeVoz } from "./voz/cupo.js";
 import { crearSintetizadorElevenLabs } from "./voz/elevenlabs-tts.js";
@@ -90,6 +91,7 @@ const aplicacion = await crearAplicacion({
   almacen,
   registro,
   catalogo: crearCatalogo(cliente, Date.now),
+  manejadorDeTurno: crearManejadorAgente(cliente),
   transcripcion,
   sintesis,
   registroDeVoz: crearRegistroDeVoz((linea) => process.stdout.write(linea)),

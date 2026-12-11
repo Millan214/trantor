@@ -107,6 +107,18 @@ if [ -n "${CLAVE_PUBLICA_WEB:-}" ]; then
   fi
 fi
 
+guardar_token() {
+  [ -n "${GITHUB_TOKEN_LECTURA:-}" ] || return 0
+  if rm -rf /run/agente \
+    && mkdir -m 0700 /run/agente 2>/dev/null \
+    && (umask 077 && printf '%s' "$GITHUB_TOKEN_LECTURA" > /run/agente/token-lectura) \
+    && chmod 0400 /run/agente/token-lectura \
+    && "$@"; then
+    return 0
+  fi
+  echo "aviso: no se pudo dejar el token de lectura al servidor; los turnos no traerán lo de casa" >&2
+}
+
 sincronizar() {
   if [ -n "${GITHUB_TOKEN_LECTURA:-}" ]; then
     "$@" env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u CLAVE_PUBLICA_WEB sincronizar-repositorios
@@ -119,9 +131,11 @@ sincronizar() {
 if [ "$(id -u)" = "0" ]; then
   mkdir -p "$CLAUDE_CONFIG_DIR"
   find /datos -xdev ! -user agente -exec chown -h agente:agente {} +
+  guardar_token chown -R agente:agente /run/agente
   sincronizar gosu agente
   exec gosu agente tini -- "$@"
 fi
 
+guardar_token true
 sincronizar env
 exec tini -- "$@"

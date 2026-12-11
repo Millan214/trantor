@@ -1,4 +1,4 @@
-import type { Formato, PreferenciaDeVoz } from "../protocolo.js";
+import type { AvisoDeBoveda, CodigoDeErrorDeTurno, Formato, PreferenciaDeVoz } from "../protocolo.js";
 
 export interface DatosDeTurno {
   id: string;
@@ -21,7 +21,19 @@ export interface PeticionDeTurno {
   origen: "voz" | "texto";
 }
 
-export type ManejadorDeTurno = (peticion: PeticionDeTurno, cancelacion: AbortSignal) => Promise<string>;
+export interface RespuestaDelTurno {
+  texto: string;
+  archivos: string[];
+  aviso: AvisoDeBoveda | null;
+}
+
+export type ManejadorDeTurno = (peticion: PeticionDeTurno, cancelacion: AbortSignal) => Promise<RespuestaDelTurno>;
+
+export class ErrorDeTurno extends Error {
+  constructor(readonly codigo: CodigoDeErrorDeTurno) {
+    super(codigo);
+  }
+}
 
 export class Turno {
   private readonly trozos: Buffer[] = [];

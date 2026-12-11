@@ -22,9 +22,9 @@ contiene() { printf '%s\n' "$1" | grep -qxF -- "$2"; }
 menciona() { printf '%s\n' "$1" | grep -qF -- "$2"; }
 
 limpiar() {
-  docker rm -f "$VOLUMEN-contenedor" "$VOLUMEN-boveda-contenedor" >/dev/null 2>&1
+  docker rm -f "$VOLUMEN-contenedor" "$VOLUMEN-boveda-contenedor" "$VOLUMEN-token-contenedor" >/dev/null 2>&1
   docker network rm "$RED" >/dev/null 2>&1
-  docker volume rm "$VOLUMEN" "$VOLUMEN-origen" "$VOLUMEN-repos" "$VOLUMEN-vacio" "$VOLUMEN-sin-token" "$VOLUMEN-boveda" >/dev/null 2>&1
+  docker volume rm "$VOLUMEN" "$VOLUMEN-origen" "$VOLUMEN-repos" "$VOLUMEN-vacio" "$VOLUMEN-sin-token" "$VOLUMEN-boveda" "$VOLUMEN-giskard" >/dev/null 2>&1
 }
 trap limpiar EXIT
 
@@ -222,7 +222,24 @@ for esperado in \
   "deny Edit(//sys/**)" \
   "deny Edit(//datos/claude/**)" \
   "deny Edit(//datos/repos/trantor/**)" \
-  "deny Edit(//datos/repos/boveda/.git/**)"; do
+  "deny Edit(//datos/repos/boveda/.git/**)" \
+  "deny Edit(//run/**)" \
+  "deny Edit(//datos/repos/boveda/CLAUDE.md)" \
+  "deny Edit(//datos/repos/boveda/CLAUDE.local.md)" \
+  "deny Edit(//datos/repos/boveda/AGENTS.md)" \
+  "deny Edit(//datos/repos/boveda/.claude/**)" \
+  "deny Edit(//datos/repos/boveda/**/CLAUDE.md)" \
+  "deny Edit(//datos/repos/boveda/**/CLAUDE.local.md)" \
+  "deny Edit(//datos/repos/boveda/**/AGENTS.md)" \
+  "deny Edit(//datos/repos/boveda/**/.claude/**)" \
+  "deny Edit(//datos/repos/boveda/.git)" \
+  "deny Edit(//datos/repos/boveda/**/.git)" \
+  "deny Edit(//datos/repos/boveda/**/.git/**)" \
+  "deny Edit(//datos/repos/boveda/.gitattributes)" \
+  "deny Edit(//datos/repos/boveda/**/.gitattributes)" \
+  "deny Edit(//datos/repos/boveda/.gitmodules)" \
+  "deny Edit(//datos/repos/boveda/.obsidian/**)" \
+  "deny Edit(//datos/repos/boveda/03 Resources/Memoria/**)"; do
   if contiene "$ajustes" "$esperado"; then
     aprobar "ajustes gestionados: $esperado"
   else
@@ -242,6 +259,21 @@ if [ "$codigo" -eq 0 ] && menciona "$salida" "Claude Code doctor" &&! menciona "
   aprobar "Claude Code acepta los ajustes gestionados sin entradas inválidas"
 else
   suspender "claude doctor encuentra problemas en los ajustes: $salida"
+fi
+
+salida="$(docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -w /tmp "$IMAGEN" node -e '
+import("/opt/agente/src/claude/lanzador.js").then(async (m) => {
+  const { CLAUDE_CODE_OAUTH_TOKEN: _, ...sinCredencial } = process.env;
+  const r = await m.lanzarClaude({ argumentos: m.ARGUMENTOS_DE_CLAUDE, cwd: "/tmp", entorno: sinCredencial, entrada: "hola", plazoMs: 90000 });
+  let tipo = "sin-json";
+  try { tipo = JSON.parse(r.salida).type; } catch {}
+  console.log(r.tipo + " " + tipo);
+});
+' 2>/dev/null)"
+if [ "$salida" = "terminado result" ]; then
+  aprobar "claude acepta todos los argumentos del lanzador y responde en JSON"
+else
+  suspender "claude no acepta los argumentos del lanzador: $salida"
 fi
 
 if docker run --rm --entrypoint sh "$IMAGEN" -c 'command -v sudo' >/dev/null 2>&1; then
@@ -420,6 +452,29 @@ if [ "$sin_boveda" = "503 " ]; then
   aprobar "sin bóveda, GET /proyectos firmada responde 503 sin cuerpo"
 else
   suspender "GET /proyectos sin bóveda: '$sin_boveda'"
+fi
+
+pedir_turno() {
+  docker run --rm --network "$RED" -e PRIVADA="$CLAVE_PRIVADA" -e CUERPO="$1" --entrypoint node "$IMAGEN" -e "
+const crypto = require('node:crypto');
+import('/opt/agente/src/firma.js')
+  .then(async (firma) => {
+    const privada = crypto.createPrivateKey({ key: Buffer.from(process.env.PRIVADA, 'base64url'), format: 'der', type: 'pkcs8' });
+    const cuerpo = process.env.CUERPO;
+    const cabeceras = firma.firmarPeticion(privada, { metodo: 'POST', ruta: '/turno', cuerpo });
+    const respuesta = await fetch('http://agente:8090/turno', { method: 'POST', headers: cabeceras, body: cuerpo });
+    console.log(respuesta.status + ' ' + (await respuesta.text()));
+  })
+  .catch((error) => console.log('error', error.cause?.code ?? error.message));
+" 2>&1
+}
+turno_valido='{"id":"3f2b8c1e-9a4d-4c7e-8f1a-2b3c4d5e6f70","dispositivo":"AbCdEfGhIjKlMnOpQrSt_-","proyecto":null,"texto":"hola","origen":"texto"}'
+sin_boveda="$(pedir_turno "$turno_valido")"
+invalido="$(pedir_turno '{"texto":"hola"}')"
+if [ "$sin_boveda" = "503 " ] && [ "$invalido" = "422 " ]; then
+  aprobar "desde otro servicio, POST /turno firmado responde 422 con un cuerpo inválido y 503 sin bóveda"
+else
+  suspender "POST /turno: válido sin bóveda '$sin_boveda', inválido '$invalido'"
 fi
 
 docker volume create "$VOLUMEN-boveda" >/dev/null
@@ -631,6 +686,64 @@ if [ "$codigo" -eq 0 ] && contiene "$salida" copia-no-existe && menciona "$salid
   aprobar "sin token arranca, avisa y no clona"
 else
   suspender "sin token: código $codigo, salida: $salida"
+fi
+
+docker volume create "$VOLUMEN-giskard" >/dev/null
+salida="$(arrancar "$VOLUMEN-giskard" sh -c "
+stat -c '%U %a %n' /run/agente /run/agente/token-lectura
+[ \"\$(cat /run/agente/token-lectura)\" = '$TOKEN_GITHUB_FALSO' ] && echo token-igual
+env | grep -c GITHUB_TOKEN_LECTURA
+" 2>&1)"
+if contiene "$salida" "agente 700 /run/agente" && contiene "$salida" "agente 400 /run/agente/token-lectura" && contiene "$salida" token-igual && contiene "$salida" 0; then
+  aprobar "el arranque deja el token de lectura en /run/agente, de agente y con modo 0400, fuera del entorno"
+else
+  suspender "token de lectura en /run/agente: $salida"
+fi
+
+docker run -d --name "$VOLUMEN-token-contenedor" -e CLAUDE_CODE_OAUTH_TOKEN="$TOKEN_FALSO" -e CLAVE_PUBLICA_WEB="$CLAVE_PUBLICA" -e GITHUB_TOKEN_LECTURA="$TOKEN_GITHUB_FALSO" -e ORIGEN_REPOSITORIOS=file:///no-existe "$IMAGEN" >/dev/null 2>&1
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  if docker logs "$VOLUMEN-token-contenedor" 2>&1 | grep -q "escuchando"; then
+    break
+  fi
+  sleep 1
+done
+salida="$(docker exec --user agente "$VOLUMEN-token-contenedor" sh -c "
+[ -e /run/agente/token-lectura ] && echo archivo-presente || echo archivo-borrado
+grep -rlF '$TOKEN_GITHUB_FALSO' /run /datos 2>/dev/null || echo run-limpio
+for p in /proc/[0-9]*; do
+  if tr '\0' ' ' < \"\$p/cmdline\" 2>/dev/null | grep -q '^node /opt/agente/'; then
+    grep -qF '$TOKEN_GITHUB_FALSO' \"\$p/environ\" && echo environ-con-token || echo environ-sin-token
+  fi
+done
+" 2>&1)"
+if contiene "$salida" archivo-borrado && contiene "$salida" run-limpio && contiene "$salida" environ-sin-token && ! contiene "$salida" environ-con-token; then
+  aprobar "el servidor lee el token, borra el archivo y no lo lleva en su entorno"
+else
+  suspender "token tras arrancar el servidor: $salida"
+fi
+if docker logs "$VOLUMEN-token-contenedor" 2>&1 | grep -qF "token de lectura cargado" && ! docker logs "$VOLUMEN-token-contenedor" 2>&1 | grep -qF "$TOKEN_GITHUB_FALSO"; then
+  aprobar "el servidor avisa de que tiene el token sin enseñarlo"
+else
+  suspender "logs del servidor con token: $(docker logs "$VOLUMEN-token-contenedor" 2>&1)"
+fi
+docker rm -f "$VOLUMEN-token-contenedor" >/dev/null 2>&1
+
+docker run --rm --user agente -v "$VOLUMEN-giskard":/datos --entrypoint sh "$IMAGEN" -c '
+set -e
+cd /datos/repos/boveda
+git switch -q -c giskard
+echo local > local.md
+git add local.md
+git -c user.name=prueba -c user.email=prueba@prueba commit -q -m local
+' >/dev/null 2>&1
+antes="$(docker run --rm --user agente -v "$VOLUMEN-giskard":/datos --entrypoint git "$IMAGEN" -C /datos/repos/boveda rev-parse HEAD 2>/dev/null)"
+esperado="$(nuevo_commit boveda cuarto)"
+salida="$(arrancar "$VOLUMEN-giskard" sh -c 'git -C /datos/repos/boveda rev-parse HEAD origin/master; git -C /datos/repos/boveda symbolic-ref --short HEAD' 2>&1)"
+codigo=$?
+if [ "$codigo" -eq 0 ] && [ -n "$antes" ] && [ -n "$esperado" ] && contiene "$salida" "$antes" && contiene "$salida" "$esperado" && contiene "$salida" giskard && menciona "$salida" "en la rama giskard"; then
+  aprobar "con la rama giskard por delante arranca, avisa, deja HEAD igual y trae origin/master"
+else
+  suspender "con la rama giskard: código $codigo, antes '$antes', esperado '$esperado', salida: $salida"
 fi
 
 if [ "$FALLOS" -ne 0 ]; then

@@ -14,5 +14,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src", "tests", "../agente/src/firma.ts", "../agente/src/proyectos.ts"]
+  "include": ["src", "tests", "../agente/src/firma.ts", "../agente/src/proyectos.ts", "../agente/src/turno/protocolo.ts"]
 }

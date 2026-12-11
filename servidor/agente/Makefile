@@ -4,7 +4,7 @@ EN_NODE := MSYS_NO_PATHCONV=1 docker run --rm -v "$(CURDIR):/agente" -v /agente/
 .PHONY: test lint
 
 test:
-	$(EN_NODE) "npm ci --ignore-scripts --no-audit --no-fund >/dev/null && npm test"
+	$(EN_NODE) "apt-get update -qq >/dev/null && apt-get install -y -qq --no-install-recommends git >/dev/null && npm ci --ignore-scripts --no-audit --no-fund >/dev/null && npm test"
 
 lint:
 	$(EN_NODE) "npm ci --ignore-scripts --no-audit --no-fund >/dev/null && npm run lint"
