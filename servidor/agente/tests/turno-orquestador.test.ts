@@ -107,8 +107,8 @@ test("un turno correcto sincroniza, lanza, guarda y responde", async () => {
   const { llamadas, lineas, entradas, costes, dependencias } = falsos();
   const salida = await new OrquestadorDeTurnos(dependencias).atender(PETICION, new AbortController().signal);
   assert.deepEqual(salida, { codigo: 200, respuesta: { texto: "Lo he apuntado.", archivos: ["00 Inbox/Idea.md"], aviso: null } });
-  assert.deepEqual(llamadas, ["reservar", "recuperar", "sincronizar", "lanzar", `guardar ${PETICION.id}`]);
-  assert.match(entradas[0] ?? "", /Proyecto activo: ninguno/);
+  assert.deepEqual(llamadas, ["recuperar", "sincronizar", "reservar", "lanzar", `guardar ${PETICION.id}`]);
+  assert.doesNotMatch(entradas[0] ?? "", /proyecto=/);
   assert.match(entradas[0] ?? "", /Texto privado que no debe salir en el registro/);
   assert.deepEqual(costes, [0.04]);
   const linea = registro(lineas);
@@ -128,7 +128,7 @@ test("con proyecto existente lo pasa al prompt", async () => {
   const { entradas, lineas, dependencias } = falsos();
   const salida = await new OrquestadorDeTurnos(dependencias).atender({ ...PETICION, proyecto: "Trantor" }, new AbortController().signal);
   assert.equal(salida.codigo, 200);
-  assert.match(entradas[0] ?? "", /^Proyecto activo: Trantor$/m);
+  assert.match(entradas[0] ?? "", / proyecto="Trantor">$/m);
   assert.equal(registro(lineas).proyecto, true);
 });
 
@@ -150,7 +150,24 @@ test("sin bóveda responde 503", async () => {
 test("por encima del tope diario responde 429", async () => {
   const { llamadas, dependencias } = falsos({ reservar: null });
   assert.deepEqual(await new OrquestadorDeTurnos(dependencias).atender(PETICION, new AbortController().signal), { codigo: 429 });
-  assert.deepEqual(llamadas, ["reservar"]);
+  assert.deepEqual(llamadas, ["recuperar", "sincronizar", "reservar"]);
+});
+
+test("si se cancela mientras sincroniza, no gasta cupo ni lanza claude", async () => {
+  const controlador = new AbortController();
+  const { llamadas, lineas, dependencias } = falsos();
+  dependencias.boveda.sincronizar = async () => {
+    llamadas.push("sincronizar");
+    controlador.abort();
+    return "al-dia";
+  };
+  const salida = await new OrquestadorDeTurnos(dependencias).atender(PETICION, controlador.signal);
+  assert.equal(salida.respuesta, undefined);
+  assert.deepEqual(llamadas, ["recuperar", "sincronizar"]);
+  const linea = registro(lineas);
+  assert.equal(linea.salida, "cancelado");
+  assert.equal(linea.claudeMs, 0);
+  assert.equal(linea.hoy, null);
 });
 
 test("un segundo turno mientras hay uno en marcha responde 409", async () => {

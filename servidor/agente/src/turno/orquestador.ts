@@ -36,6 +36,21 @@ export interface SalidaDelTurno {
 
 type SalidaDelRegistro = "ok" | "tiempo" | "error" | "cancelado" | "max-turnos";
 
+interface DatosDelRegistro {
+  id: string;
+  ms: number;
+  claudeMs: number;
+  turnos: number | null;
+  salida: SalidaDelRegistro;
+  git: ResultadoDeSincronizacion;
+  guardado: ResultadoDeGuardado["estado"];
+  archivos: number;
+  rechazados: number;
+  proyecto: boolean;
+  costeUsd: number | null;
+  hoy: number | null;
+}
+
 interface Desenlace {
   salida: SalidaDelRegistro;
   texto: string | null;
@@ -82,6 +97,10 @@ function aviso(git: ResultadoDeSincronizacion, guardado: ResultadoDeGuardado): A
   return avisoDeSincronizacion(git);
 }
 
+function lineaDeRegistro(datos: DatosDelRegistro): string {
+  return `turno: ${JSON.stringify(datos)}`;
+}
+
 function codigoDe(salida: SalidaDelRegistro): number {
   if (salida === "ok" || salida === "max-turnos") return 200;
   if (salida === "tiempo") return CODIGOS_DE_TURNO.plazo;
@@ -111,10 +130,29 @@ export class OrquestadorDeTurnos {
     if (!(await carpetaReal(raizBoveda))) return { codigo: CODIGOS_DE_TURNO.sinBoveda };
     if (peticion.proyecto !== null && !(await proyectoReal(raizBoveda, peticion.proyecto))) return { codigo: CODIGOS_DE_TURNO.invalido };
     const inicio = this.ahora();
-    const hoy = await cupo.reservar(inicio);
-    if (hoy === null) return { codigo: CODIGOS_DE_TURNO.tope };
     await boveda.recuperar();
     const git = await boveda.sincronizar();
+    const base = { id: peticion.id.slice(0, 8), proyecto: peticion.proyecto !== null };
+    if (senal.aborted) {
+      const registro: DatosDelRegistro = {
+        id: base.id,
+        ms: this.ahora() - inicio,
+        claudeMs: 0,
+        turnos: null,
+        salida: "cancelado",
+        git,
+        guardado: "sin-cambios",
+        archivos: 0,
+        rechazados: 0,
+        proyecto: base.proyecto,
+        costeUsd: null,
+        hoy: null,
+      };
+      registrar(lineaDeRegistro(registro));
+      return { codigo: CODIGOS_DE_TURNO.fallo };
+    }
+    const hoy = await cupo.reservar(inicio);
+    if (hoy === null) return { codigo: CODIGOS_DE_TURNO.tope };
     const entrada = armarPrompt({ ahora: new Date(this.ahora()), proyecto: peticion.proyecto, texto: peticion.texto, origen: peticion.origen });
     const inicioClaude = this.ahora();
     const lanzado = await lanzar(entrada, senal);
@@ -123,8 +161,8 @@ export class OrquestadorDeTurnos {
     const final = desenlace(lanzado);
     if (final.costeUsd !== null) await cupo.anotarCoste(final.costeUsd, this.ahora());
     registrar(
-      `turno: ${JSON.stringify({
-        id: peticion.id.slice(0, 8),
+      lineaDeRegistro({
+        id: base.id,
         ms: this.ahora() - inicio,
         claudeMs,
         turnos: final.turnos,
@@ -133,10 +171,10 @@ export class OrquestadorDeTurnos {
         guardado: guardado.estado,
         archivos: guardado.archivos.length,
         rechazados: guardado.rechazados,
-        proyecto: peticion.proyecto !== null,
+        proyecto: base.proyecto,
         costeUsd: final.costeUsd,
         hoy,
-      })}`,
+      }),
     );
     if (final.texto === null) return { codigo: codigoDe(final.salida) };
     return { codigo: 200, respuesta: armarRespuestaDeTurno(final.texto, guardado.archivos, aviso(git, guardado)) };

@@ -174,6 +174,17 @@ Tareas 1–10 y 12 hechas en `feature/fase-2-6`, sin fusionar ni desplegar. `mak
 - `manejadorDeTurno` es obligatorio en `crearAplicacion`: sin él, la web no compila.
 - Tarea 11 (memoria como dato) no se hace: pasa a F2.9.
 
+**`/revisar-seguridad` del 2026-12-11 contra `feature/fase-2`: OBSERVACIONES**, sin nada que bloquee. Comprobaciones fijas (RS2, RS4, RS5, RS6, RS8, RS9, RS11, RS12) conformes. Arreglado en la rama:
+- B1 (RS9): el proyecto activo iba en una línea fuera del bloque con nonce. Ahora es un atributo de `<peticion-…>`, `armarPrompt` rechaza nombres no válidos y las instrucciones dicen que es solo un nombre de carpeta.
+- B4 (RS8): un turno cancelado mientras se sincroniza gastaba cupo. Ahora el cupo se reserva después de sincronizar y, si la web ya canceló, no se lanza `claude`.
+- M1, en parte (RS5): el filtro de `git.ts` rechaza cualquier componente de ruta que empiece por punto (`.vscode/`, `.mcp.json`, `.envrc`, `.husky/`…), no solo `.claude`, `.obsidian` y `.git*`.
+
+**Queda de la revisión, antes de F2.8** (cuando lo de `giskard` llegue al PC de casa):
+- M1, el resto: pasar el filtro y `managed-settings.json` a lista blanca (solo `00 Inbox/` y `01 Projects/`, y solo `.md`, `.txt` y `.canvas`). Es una decisión de qué puede escribir Giskard en la bóveda.
+- B2: comprobar si Claude Code carga claves como `env` o `apiKeyHelper` del `.claude/settings.json` de la bóveda pese a `allowManagedPermissionRulesOnly`, y si conviene `--setting-sources`. Solo lo controla `master`.
+- B3 (RS8): `/datos/cuarentena` no tiene tope ni rotación.
+- B5: un nombre de archivo que no es UTF-8, venido de `master`, dejaría los turnos en `sin-guardar` hasta arreglarlo a mano.
+
 **Para seguir:**
 1. **La persona:** ejecutar las pruebas con credencial (gastan unas tres llamadas de la suscripción). Desde `despliegue/`, en Git Bash, pegando el token cuando lo pida `read` para que no quede en el historial:
    ```

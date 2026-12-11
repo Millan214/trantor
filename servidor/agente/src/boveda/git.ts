@@ -67,7 +67,7 @@ const CLAVES_FIJAS: ReadonlySet<string> = new Set([
 const CLAVE_DE_RAMA = /^branch\..+\.(remote|merge)$/;
 const MODOS_NORMALES: ReadonlySet<string> = new Set(["100644", "100755"]);
 const ESTADOS_ACEPTABLES: ReadonlySet<string> = new Set(["A", "M", "T"]);
-const NOMBRES_PROTEGIDOS: ReadonlySet<string> = new Set(["claude.md", "claude.local.md", "agents.md", ".claude", ".obsidian"]);
+const NOMBRES_PROTEGIDOS: ReadonlySet<string> = new Set(["claude.md", "claude.local.md", "agents.md"]);
 const CARPETA_MEMORIA = "03 resources/memoria/";
 const MAXIMO_ARCHIVOS = 50;
 const MAXIMO_BYTES = 1024 * 1024;
@@ -79,7 +79,7 @@ const FALLIDO: ResultadoDeGuardado = { estado: "fallido", archivos: [], rechazad
 export function rutaProtegida(ruta: string): boolean {
   const minusculas = ruta.toLowerCase();
   if (minusculas.includes("�") || minusculas.startsWith(CARPETA_MEMORIA)) return true;
-  return minusculas.split("/").some((parte) => NOMBRES_PROTEGIDOS.has(parte) || parte.startsWith(".git"));
+  return minusculas.split("/").some((parte) => NOMBRES_PROTEGIDOS.has(parte) || parte.startsWith("."));
 }
 
 export function avisoDeSincronizacion(resultado: ResultadoDeSincronizacion): AvisoDeSincronizacion | null {

@@ -354,13 +354,19 @@ for (const ruta of [
   ".git/config",
   "03 Resources/Memoria/2026-12/x.md",
   "03 resources/memoria/x.md",
+  ".vscode/tasks.json",
+  ".mcp.json",
+  "sub/.envrc",
+  "a/.husky/pre-commit",
+  "00 Inbox/.oculta.md",
+  ".devcontainer/devcontainer.json",
 ]) {
   test(`la ruta ${JSON.stringify(ruta)} está protegida`, () => {
     assert.equal(rutaProtegida(ruta), true);
   });
 }
 
-for (const ruta of ["00 Inbox/idea.md", "01 Projects/Trantor/CLAUDE.md.bak", "03 Resources/Memorias.md", "notas/claude.md.txt", "git.md"]) {
+for (const ruta of ["00 Inbox/idea.md", "01 Projects/Trantor/CLAUDE.md.bak", "03 Resources/Memorias.md", "notas/claude.md.txt", "git.md", "01 Projects/v1.0/nota.md", "00 Inbox/idea.v2.md"]) {
   test(`la ruta ${JSON.stringify(ruta)} no está protegida`, () => {
     assert.equal(rutaProtegida(ruta), false);
   });
