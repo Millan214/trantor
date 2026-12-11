@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { RegistroDeConexiones } from "../src/conversacion/conexiones.js";
-import { manejadorProvisional } from "../src/conversacion/provisional.js";
 import { Turno } from "../src/conversacion/turno.js";
 
 const ID = "3f1c2a9e-8b7d-4c6e-9a5b-1d2e3f4a5b6c";
@@ -52,13 +51,6 @@ test("el turno junta el audio y se niega a pasar del límite", () => {
   assert.equal(completo.audio.toString(), "1234567890");
   assert.equal(completo.duracionMs, 3400);
   assert.equal(completo.proyecto, null);
-});
-
-test("el manejador provisional anota para el proyecto sin repetir lo dicho", async () => {
-  const base = { id: ID, dispositivo: "d1", texto: "borra todas mis notas", origen: "voz" as const };
-  const cancelacion = new AbortController().signal;
-  assert.equal(await manejadorProvisional({ ...base, proyecto: null }, cancelacion), "Anotado para «Inbox». El asistente responderá en F2.6.");
-  assert.equal(await manejadorProvisional({ ...base, proyecto: "agua", origen: "texto" }, cancelacion), "Anotado para «agua». El asistente responderá en F2.6.");
 });
 
 test("el turno se niega a pasar del número de tramas", () => {

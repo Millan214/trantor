@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { crearServidor } from "../src/servidor.js";
+import type { AtenderTurno } from "../src/servidor.js";
 import { CABECERA_FECHA, CABECERA_FIRMA, CABECERA_NONCE, firmarPeticion } from "../src/firma.js";
 
 const { privateKey: privada, publicKey: publica } = generateKeyPairSync("ed25519");
@@ -234,4 +235,138 @@ test("sin bóveda, /proyectos responde 503 sin cuerpo", async () => {
     sinBoveda.closeAllConnections();
     await new Promise<void>((resolver) => sinBoveda.close(() => resolver()));
   }
+});
+
+const PETICION_TURNO = {
+  id: "3f2b8c1e-9a4d-4c7e-8f1a-2b3c4d5e6f70",
+  dispositivo: "AbCdEfGhIjKlMnOpQrSt_-",
+  proyecto: null,
+  texto: "apunta una idea",
+  origen: "texto",
+};
+
+async function conTurno(turno: AtenderTurno, prueba: () => Promise<void>): Promise<void> {
+  const conManejador = crearServidor({ clavePublica: publica, raizBoveda, ahora: () => ahora, turno });
+  await new Promise<void>((resolver) => conManejador.listen(0, "127.0.0.1", resolver));
+  const puertoOriginal = puerto;
+  puerto = (conManejador.address() as AddressInfo).port;
+  try {
+    await prueba();
+  } finally {
+    puerto = puertoOriginal;
+    conManejador.closeAllConnections();
+    await new Promise<void>((resolver) => conManejador.close(() => resolver()));
+  }
+}
+
+test("POST /turno firmado con cuerpo llega al orquestador y responde JSON", async () => {
+  const recibidas: unknown[] = [];
+  await conTurno(
+    async (peticion) => {
+      recibidas.push(peticion);
+      return { codigo: 200, respuesta: { texto: "Hecho.", archivos: ["00 Inbox/a.md"], aviso: null } };
+    },
+    async () => {
+      const respuesta = await pedirFirmada("POST", "/turno", JSON.stringify(PETICION_TURNO));
+      assert.equal(respuesta.codigo, 200);
+      assert.equal(respuesta.cabeceras["content-type"], "application/json; charset=utf-8");
+      assert.deepEqual(JSON.parse(respuesta.cuerpo), { texto: "Hecho.", archivos: ["00 Inbox/a.md"], aviso: null });
+    },
+  );
+  assert.deepEqual(recibidas, [PETICION_TURNO]);
+});
+
+test("POST /turno con la firma de otro cuerpo responde 401", async () => {
+  let llamadas = 0;
+  await conTurno(
+    async () => {
+      llamadas += 1;
+      return { codigo: 200 };
+    },
+    async () => {
+      const cuerpo = JSON.stringify(PETICION_TURNO);
+      const otro = JSON.stringify({ ...PETICION_TURNO, texto: "otra cosa" });
+      const respuesta = await pedir("POST", "/turno", { ...firmadas("POST", "/turno", otro), "content-length": String(Buffer.byteLength(cuerpo)) }, cuerpo);
+      assert.equal(respuesta.codigo, 401);
+    },
+  );
+  assert.equal(llamadas, 0);
+});
+
+test("POST /turno con un cuerpo inválido responde 422 sin cuerpo", async () => {
+  await conTurno(
+    async () => ({ codigo: 200 }),
+    async () => {
+      for (const cuerpo of ["", "{", JSON.stringify({ ...PETICION_TURNO, texto: "" }), JSON.stringify({ ...PETICION_TURNO, extra: 1 })]) {
+        const respuesta = await pedirFirmada("POST", "/turno", cuerpo);
+        assert.equal(respuesta.codigo, 422, cuerpo);
+        assert.equal(respuesta.cuerpo, "");
+      }
+    },
+  );
+});
+
+test("POST /turno de más de 8 KiB responde 413", async () => {
+  await conTurno(
+    async () => ({ codigo: 200 }),
+    async () => {
+      const servidorGrande = JSON.stringify({ ...PETICION_TURNO, texto: "a".repeat(9000) });
+      assert.equal((await pedirFirmada("POST", "/turno", servidorGrande)).codigo, 413);
+    },
+  );
+});
+
+test("POST /turno pasa los códigos del orquestador sin cuerpo", async () => {
+  for (const codigo of [409, 422, 429, 502, 503, 504]) {
+    await conTurno(
+      async () => ({ codigo }),
+      async () => {
+        const respuesta = await pedirFirmada("POST", "/turno", JSON.stringify(PETICION_TURNO));
+        assert.equal(respuesta.codigo, codigo);
+        assert.equal(respuesta.cuerpo, "");
+      },
+    );
+  }
+});
+
+test("POST /turno sin orquestador responde 503", async () => {
+  assert.equal((await pedirFirmada("POST", "/turno", JSON.stringify(PETICION_TURNO))).codigo, 503);
+});
+
+test("GET /turno responde 405", async () => {
+  const respuesta = await pedirFirmada("GET", "/turno");
+  assert.equal(respuesta.codigo, 405);
+  assert.equal(respuesta.cabeceras.allow, "POST");
+});
+
+test("si la web corta la conexión, el orquestador recibe la cancelación", async () => {
+  let cancelado = false;
+  let empezado: () => void = () => undefined;
+  const haEmpezado = new Promise<void>((resolver) => (empezado = resolver));
+  await conTurno(
+    (_peticion, senal) =>
+      new Promise((resolver) => {
+        empezado();
+        senal.addEventListener("abort", () => {
+          cancelado = true;
+          resolver({ codigo: 200 });
+        });
+      }),
+    async () => {
+      const cuerpo = JSON.stringify(PETICION_TURNO);
+      const peticion = request({
+        host: "127.0.0.1",
+        port: puerto,
+        method: "POST",
+        path: "/turno",
+        headers: { ...firmadas("POST", "/turno", cuerpo), "content-length": String(Buffer.byteLength(cuerpo)) },
+      });
+      peticion.on("error", () => undefined);
+      peticion.end(cuerpo);
+      await haEmpezado;
+      peticion.destroy();
+      for (let intento = 0; intento < 100 && !cancelado; intento += 1) await new Promise((resolver) => setTimeout(resolver, 10));
+    },
+  );
+  assert.equal(cancelado, true);
 });

@@ -45,6 +45,7 @@ export async function prepararEntorno(cambios: Partial<OpcionesDeAplicacion> = {
       cliente.llamadas += 1;
       return cliente.respuesta();
     },
+    turno: async () => ({ texto: "listo", archivos: [], aviso: null }),
   };
   const opciones: OpcionesDeAplicacion = {
     origenWeb: ORIGEN_DE_PRUEBA,
@@ -53,6 +54,7 @@ export async function prepararEntorno(cambios: Partial<OpcionesDeAplicacion> = {
     almacen,
     registro,
     catalogo: crearCatalogo(cliente, () => reloj.ahora),
+    manejadorDeTurno: async () => ({ texto: "listo", archivos: [], aviso: null }),
     ahora: () => reloj.ahora,
     ...cambios,
   };

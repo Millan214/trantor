@@ -100,6 +100,10 @@ actualizar() {
     avisar "no se pudo traer $nombre: $salida"
     return
   fi
+  if [ "$(git_en_copia "$copia" symbolic-ref -q --short HEAD 2>/dev/null)" = "giskard" ]; then
+    avisar "$nombre en la rama giskard; la fusiona el servidor"
+    return
+  fi
   if [ -n "$(git_en_copia "$copia" status --porcelain 2>/dev/null)" ]; then
     avisar "cambios locales en $nombre; no se actualiza"
     return

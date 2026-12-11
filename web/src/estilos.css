@@ -258,6 +258,13 @@ select {
   overflow-wrap: anywhere;
 }
 
+.respuesta .guardado,
+.respuesta .aviso-boveda {
+  margin-top: 0.5rem;
+  color: var(--tenue);
+  font-size: 0.9rem;
+}
+
 .transcripcion {
   width: 100%;
   margin: 0;

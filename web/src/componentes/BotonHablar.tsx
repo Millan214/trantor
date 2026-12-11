@@ -114,6 +114,8 @@ export function BotonHablar({ proyecto, alSalir, comprobarSesion, alProyectoDesc
         <section className="respuesta" aria-labelledby="titulo-respuesta">
           <h2 id="titulo-respuesta">Última respuesta</h2>
           <p>{estado.respuesta}</p>
+          {estado.boveda !== null && estado.boveda.archivos.length > 0 && <p className="guardado">Guardado en {estado.boveda.archivos.join(", ")}</p>}
+          {estado.boveda?.aviso != null && <p className="aviso-boveda">{estado.boveda.aviso}</p>}
         </section>
       )}
     </section>

@@ -5,11 +5,11 @@ import type { Guardia } from "../acceso/guardia.js";
 import type { Aplicacion } from "../aplicacion.js";
 import type { Catalogo } from "../catalogo.js";
 import { responderError } from "../errores.js";
-import { CIERRES, FORMATO_DE_VOZ, LIMITES, MENSAJES_DE_ERROR, TRAMA_DE_VOZ, analizarMensajeCliente, largoParaVoz, prepararTextoParaVoz } from "../protocolo.js";
+import { CIERRES, FORMATO_DE_VOZ, LIMITES, MAXIMO_ARCHIVOS_GUARDADOS, MENSAJES_DE_ERROR, TRAMA_DE_VOZ, analizarMensajeCliente, largoParaVoz, prepararTextoParaVoz } from "../protocolo.js";
 import type { CodigoDeErrorDeTurno, MensajeCliente, MensajeServidor, MotivoSinVoz, PreferenciaDeVoz } from "../protocolo.js";
 import type { Conexion, RegistroDeConexiones } from "./conexiones.js";
-import { Turno } from "./turno.js";
-import type { ManejadorDeTurno, PeticionDeTurno } from "./turno.js";
+import { ErrorDeTurno, Turno } from "./turno.js";
+import type { ManejadorDeTurno, PeticionDeTurno, RespuestaDelTurno } from "./turno.js";
 import type { Reserva } from "../voz/cupo.js";
 import type { MotivoDeRechazo, MotivoSinHablar, RegistroDeVoz, UsoDeSintesis, UsoDeVoz } from "../voz/registro-voz.js";
 import { ErrorDeSintesis } from "../voz/sintetizador.js";
@@ -77,12 +77,6 @@ const ERRORES_DEL_CLIENTE: ReadonlySet<CodigoDeErrorDeTurno> = new Set(["mensaje
 const MINIMO_DE_VOZ_MS = 500;
 const BYTES_POR_SEGUNDO_MINIMOS = 16_000 / 8;
 const VOZ_POR_DEFECTO: PreferenciaDeVoz = "elevenlabs";
-
-class ErrorDeTurno extends Error {
-  constructor(readonly codigo: CodigoDeErrorDeTurno) {
-    super(codigo);
-  }
-}
 
 type ObtenerTexto = (señal: AbortSignal, vigente: () => boolean) => Promise<string>;
 
@@ -263,10 +257,12 @@ function atenderSocket(socket: WebSocket, dispositivo: Dispositivo, token: strin
         return opciones.manejador({ ...datos, dispositivo: dispositivo.id, texto }, control.signal);
       })
       .then(
-        (respuesta) => {
+        (respuesta: RespuestaDelTurno | null) => {
           if (respuesta === null || !acabar()) return;
-          enviar({ tipo: "respuesta", id, texto: respuesta });
-          hablar(id, respuesta, preferencia);
+          const { texto, archivos, aviso } = respuesta;
+          if (archivos.length > 0 || aviso !== null) enviar({ tipo: "boveda", id, archivos: archivos.slice(0, MAXIMO_ARCHIVOS_GUARDADOS), aviso });
+          enviar({ tipo: "respuesta", id, texto });
+          hablar(id, texto, preferencia);
         },
         (error: unknown) => {
           if (acabar()) fallar(id, error instanceof ErrorDeTurno ? error.codigo : "interno");

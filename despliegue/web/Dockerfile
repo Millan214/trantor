@@ -19,6 +19,7 @@ COPY servidor/web/package.json servidor/web/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY servidor/agente/package.json /trantor/servidor/agente/package.json
 COPY servidor/agente/src/firma.ts servidor/agente/src/proyectos.ts /trantor/servidor/agente/src/
+COPY servidor/agente/src/turno/protocolo.ts /trantor/servidor/agente/src/turno/protocolo.ts
 COPY servidor/web/tsconfig.json ./
 COPY servidor/web/src ./src
 RUN npm run build

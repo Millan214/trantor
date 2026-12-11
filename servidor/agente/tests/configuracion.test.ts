@@ -47,3 +47,38 @@ for (const variable of ["SECRETO_AGENTE", "CLAVE_PRIVADA_WEB"]) {
     assert.doesNotThrow(() => leerConfiguracion({ CLAVE_PUBLICA_WEB: CLAVE, [variable]: "" }));
   });
 }
+
+test("sin TURNOS_DIARIOS el tope es 100 y sin clave de API no hay tope de coste", () => {
+  const configuracion = leerConfiguracion({ CLAVE_PUBLICA_WEB: CLAVE, TURNOS_DIARIOS: "" });
+  assert.equal(configuracion.turnosDiarios, 100);
+  assert.equal(configuracion.topeCosteUsd, null);
+});
+
+for (const valido of ["1", "37", "500"]) {
+  test(`TURNOS_DIARIOS=${valido} se acepta`, () => {
+    assert.equal(leerConfiguracion({ CLAVE_PUBLICA_WEB: CLAVE, TURNOS_DIARIOS: valido }).turnosDiarios, Number(valido));
+  });
+}
+
+for (const malo of ["0", "501", "05", "1.5", "-3", " 5", "muchos"]) {
+  test(`TURNOS_DIARIOS=${JSON.stringify(malo)} se rechaza`, () => {
+    assert.throws(() => leerConfiguracion({ CLAVE_PUBLICA_WEB: CLAVE, TURNOS_DIARIOS: malo }), (error: unknown) => {
+      return error instanceof ErrorDeConfiguracion && error.message.includes("TURNOS_DIARIOS");
+    });
+  });
+}
+
+test("con la clave de API hay un tope de 2 USD al día", () => {
+  assert.equal(leerConfiguracion({ CLAVE_PUBLICA_WEB: CLAVE, ANTHROPIC_API_KEY: "x" }).topeCosteUsd, 2);
+});
+
+test("la URL de la bóveda sale de REPOSITORIOS y ORIGEN_REPOSITORIOS", () => {
+  const porDefecto = leerConfiguracion({ CLAVE_PUBLICA_WEB: CLAVE });
+  assert.equal(porDefecto.urlBoveda, "https://github.com/Millan214/boveda.git");
+  assert.deepEqual(porDefecto.protocolos, ["https"]);
+  const deRepositorios = leerConfiguracion({ CLAVE_PUBLICA_WEB: CLAVE, REPOSITORIOS: "Otra/trantor Otra/boveda" });
+  assert.equal(deRepositorios.urlBoveda, "https://github.com/Otra/boveda.git");
+  const dePrueba = leerConfiguracion({ CLAVE_PUBLICA_WEB: CLAVE, ORIGEN_REPOSITORIOS: "file:///prueba" });
+  assert.equal(dePrueba.urlBoveda, "file:///prueba/Millan214/boveda.git");
+  assert.deepEqual(dePrueba.protocolos, ["file"]);
+});

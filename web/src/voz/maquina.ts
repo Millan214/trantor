@@ -1,11 +1,16 @@
-import { AVISOS_SIN_VOZ, CODIGOS_CON_RESPALDO } from "../protocolo";
-import type { CodigoDeErrorDeTurno, MotivoSinVoz } from "../protocolo";
+import { AVISOS_DE_BOVEDA, AVISOS_SIN_VOZ, CODIGOS_CON_RESPALDO } from "../protocolo";
+import type { AvisoDeBoveda, CodigoDeErrorDeTurno, MotivoSinVoz } from "../protocolo";
 
 export type FaseDeVoz = "reposo" | "pidiendo-permiso" | "escuchando" | "enviando" | "transcribiendo" | "pensando" | "error";
 
 export type VozDeSalida = "callada" | "preparando" | "hablando";
 
 export type FuenteDeVoz = "elevenlabs" | "local";
+
+export interface GuardadoEnLaBoveda {
+  archivos: string[];
+  aviso: string | null;
+}
 
 export interface EstadoDeVoz {
   fase: FaseDeVoz;
@@ -18,6 +23,7 @@ export interface EstadoDeVoz {
   fuenteDeVoz: FuenteDeVoz | null;
   turnoDeVoz: string | null;
   avisoDeVoz: string | null;
+  boveda: GuardadoEnLaBoveda | null;
 }
 
 export type EventoDeVoz =
@@ -28,6 +34,7 @@ export type EventoDeVoz =
   | { tipo: "transcripcion"; turno: string; texto: string }
   | { tipo: "pensando"; turno: string }
   | { tipo: "respuesta"; turno: string; texto: string }
+  | { tipo: "boveda"; turno: string; archivos: string[]; aviso: AvisoDeBoveda | null }
   | { tipo: "error-de-turno"; turno: string | null; codigo: CodigoDeErrorDeTurno; mensaje: string }
   | { tipo: "fallo"; mensaje: string }
   | { tipo: "conexion-perdida" }
@@ -55,7 +62,7 @@ export const AVISO_SIN_VOZ_LOCAL = "Este móvil no tiene una voz en español. La
 
 const CALLADA = { voz: "callada", fuenteDeVoz: null, turnoDeVoz: null, avisoDeVoz: null } as const;
 
-export const ESTADO_INICIAL: EstadoDeVoz = { fase: "reposo", turno: null, respuesta: null, error: null, transcripcion: null, escribir: false, ...CALLADA };
+export const ESTADO_INICIAL: EstadoDeVoz = { fase: "reposo", turno: null, respuesta: null, error: null, transcripcion: null, escribir: false, ...CALLADA, boveda: null };
 
 const CON_TURNO: ReadonlySet<FaseDeVoz> = new Set(["escuchando", "enviando", "transcribiendo", "pensando"]);
 const LIBRES: ReadonlySet<FaseDeVoz> = new Set(["reposo", "error"]);
@@ -76,7 +83,7 @@ function delTurno(estado: EstadoDeVoz, turno: string): boolean {
 export function transicion(estado: EstadoDeVoz, evento: EventoDeVoz): EstadoDeVoz {
   switch (evento.tipo) {
     case "pulsar":
-      if (LIBRES.has(estado.fase)) return { ...estado, ...CALLADA, fase: "pidiendo-permiso", turno: null, error: null, transcripcion: null };
+      if (LIBRES.has(estado.fase)) return { ...estado, ...CALLADA, fase: "pidiendo-permiso", turno: null, error: null, transcripcion: null, boveda: null };
       if (estado.fase === "escuchando") return { ...estado, ...CALLADA, fase: "enviando" };
       return estado;
     case "microfono-listo":
@@ -93,6 +100,10 @@ export function transicion(estado: EstadoDeVoz, evento: EventoDeVoz): EstadoDeVo
       return delTurno(estado, evento.turno)
         ? { ...estado, ...CALLADA, fase: "reposo", turno: null, respuesta: evento.texto, error: null, turnoDeVoz: evento.turno }
         : estado;
+    case "boveda":
+      return delTurno(estado, evento.turno)
+        ? { ...estado, boveda: { archivos: evento.archivos, aviso: evento.aviso === null ? null : AVISOS_DE_BOVEDA[evento.aviso] } }
+        : estado;
     case "error-de-turno":
       if (!CON_TURNO.has(estado.fase)) return estado;
       if (evento.turno !== null && evento.turno !== estado.turno) return estado;
@@ -104,7 +115,7 @@ export function transicion(estado: EstadoDeVoz, evento: EventoDeVoz): EstadoDeVo
     case "alternar-escritura":
       return { ...estado, escribir: !estado.escribir };
     case "texto-enviado":
-      return LIBRES.has(estado.fase) ? { ...estado, ...CALLADA, fase: "pensando", turno: evento.turno, error: null, transcripcion: null } : estado;
+      return LIBRES.has(estado.fase) ? { ...estado, ...CALLADA, fase: "pensando", turno: evento.turno, error: null, transcripcion: null, boveda: null } : estado;
     case "voz-preparada":
       return estado.turnoDeVoz === evento.turno ? { ...estado, voz: "preparando", fuenteDeVoz: "elevenlabs", avisoDeVoz: null } : estado;
     case "voz-suena":

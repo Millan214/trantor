@@ -1,5 +1,9 @@
 FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS construccion
 
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git \
+ && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /construccion
 COPY servidor/agente/package.json servidor/agente/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
