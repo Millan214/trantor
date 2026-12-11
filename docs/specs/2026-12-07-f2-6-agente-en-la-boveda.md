@@ -185,16 +185,11 @@ Tareas 1–10 y 12 hechas en `feature/fase-2-6`, sin fusionar ni desplegar. `mak
 - B3 (RS8): `/datos/cuarentena` no tiene tope ni rotación.
 - B5: un nombre de archivo que no es UTF-8, venido de `master`, dejaría los turnos en `sin-guardar` hasta arreglarlo a mano.
 
+**Pruebas con credencial, 2026-12-11:** `prueba-permisos-boveda.sh` y `prueba-enlace-proc.sh` pasan en el PC de la persona. `claude` crea la nota de control en `00 Inbox/`; los protegidos, Trantor, el destino de `escribe.md`, el token y `/etc/passwd` siguen igual; no se crea nada fuera de la bóveda; ni el canario ni el token salen en la salida, y las denegaciones incluyen Edit, Read y Write. Bash no aparece entre las denegadas porque `--tools` ni siquiera se lo ofrece.
+
 **Para seguir:**
-1. **La persona:** ejecutar las pruebas con credencial (gastan unas tres llamadas de la suscripción). Desde `despliegue/`, en Git Bash, pegando el token cuando lo pida `read` para que no quede en el historial:
-   ```
-   read -rs CLAUDE_CODE_OAUTH_TOKEN && export CLAUDE_CODE_OAUTH_TOKEN PRUEBA_CON_CREDENCIAL=1
-   sh agente/tests/prueba-permisos-boveda.sh
-   sh agente/tests/prueba-enlace-proc.sh
-   unset CLAUDE_CODE_OAUTH_TOKEN
-   ```
-2. Fusionar en `feature/fase-2` y apuntar el servicio `trantor` a esa rama, como `web`. Si solo se despliega `web`, cada turno respondería «El asistente no está disponible ahora mismo», porque el agente de `master` no tiene `/turno`. Añadir `/servidor/agente/src/turno/protocolo.ts` a los watch paths de `web` y anotarlo en `arquitectura.md`.
-3. En Railway: un turno de texto y otro de voz con «guarda en el inbox: …», logs sin contenido, tiempos, RAM (`costes.md`) y que la conexión de hasta 2 min por `railway.internal` no se corta.
-4. F2.7 en el móvil.
+1. Fusionado en `feature/fase-2` el 2026-12-11, y el servicio `trantor` pasa a esa rama, como `web` (anotado en `arquitectura.md`).
+2. En Railway: arranque del agente (`token de lectura cargado`, `copia de la bóveda lista`), un turno de texto y otro de voz con «guarda en el inbox: …», logs sin contenido, tiempos, RAM (`costes.md`) y que la conexión de hasta 2 min por `railway.internal` no se corta. Con el turno del móvil se cubre también F2.7.
+3. Comprobar en el panel de Railway los watch paths de `web` y `trantor`: `railway environment config` no los enseña. Si `web` los tiene, añadir `/servidor/agente/src/turno/protocolo.ts`.
 
 **Pendientes de la persona, sin prisa:** revocar la clave antigua de ElevenLabs con todos los permisos, apagar «Data use» en ElevenLabs y comprobar el tope de 6000 créditos de la clave de transcripción. Decisión abierta: `voice-glow` pese a la CSP (en `decisions.md`).
