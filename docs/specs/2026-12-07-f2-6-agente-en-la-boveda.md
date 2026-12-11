@@ -163,26 +163,27 @@ Nunca texto, rutas ni stderr; errores de git por el `ocultar` del token.
 - Mayúsculas en Windows (`Claude.md`): lo cubre el filtro sin distinguir mayúsculas.
 - Sin continuidad entre turnos hasta F2.9.
 
-## Estado al cerrar el 2026-12-07 (trabajo a medias)
+## Estado el 2026-12-11
 
-Commit de trabajo en curso en `feature/fase-2-6`, sin fusionar ni desplegar. La persona paró al agente que lo implementaba antes de que terminara su última pasada de `make test`, así que **no se sabe si las pruebas pasan**.
+Tareas 1–10 y 12 hechas en `feature/fase-2-6`, sin fusionar ni desplegar. `make test` y `make lint` en verde: 376 pruebas del agente, 562 del servidor web, 240 de la PWA y las de contenedor de `despliegue/`. Entre ellas, «claude acepta todos los argumentos del lanzador»: `--tools` y `--no-session-persistence` existen en la versión de la imagen. Las dos pruebas con credencial real (`prueba-enlace-proc.sh` y `prueba-permisos-boveda.sh`) quedan omitidas sin `PRUEBA_CON_CREDENCIAL=1`.
 
-**Hecho, sin verificar del todo** (tareas 1–7 y 10 de este plan):
-- `managed-settings.json` con los `deny` nuevos y `prueba-contenedor.sh` actualizado.
-- `Dockerfile` del agente, `entrypoint.sh` (token en `/run/agente`) y `sincronizar-repositorios.sh` (acepta la rama `giskard`).
-- `servidor/agente/src/boveda/` (`token.ts`, `git.ts`, `entorno-git.ts`), `claude/` (`lanzador.ts`, `instrucciones.ts`, `prompt.ts`, `salida.ts`) y `turno/` (`protocolo.ts`, `cupo.ts`, `orquestador.ts`), con sus pruebas en `servidor/agente/tests/`.
-- Cambios en `servidor.ts`, `configuracion.ts`, `principal.ts` y en los `Makefile` de `servidor/agente` y `despliegue`.
-- `despliegue/agente/tests/prueba-permisos-boveda.sh` (prueba con credencial).
+**Cambios respecto al plan en las tareas 8 y 9:**
+- En lugar de `{ tipo: "aviso", id, aviso }`, la web manda `{ tipo: "boveda", id, archivos, aviso }` **antes** de `respuesta`, y solo si hay archivos o aviso. Así la PWA lo asocia al turno en marcha y enseña bajo la respuesta «Guardado en …» y el aviso, como texto plano. Una PWA vieja ignora el tipo.
+- Una PWA vieja no conoce los códigos `agente-*` ni `tope-de-turnos` y se quedaría en «pensando» hasta el siguiente turno: se actualiza sola al recargar tras el despliegue.
+- `crearManejadorAgente` limpia el texto antes de mandarlo (controles, invisibles, NFC, 2000 caracteres): el agente rechaza con 422 lo que no está en NFC. Un 422 con proyecto llega como `proyecto-desconocido`.
+- `manejadorDeTurno` es obligatorio en `crearAplicacion`: sin él, la web no compila.
+- Tarea 11 (memoria como dato) no se hace: pasa a F2.9.
 
 **Para seguir:**
-1. Revisar el diff contra este plan y ejecutar `make test` y `make lint` en la raíz; arreglar lo que falle.
-2. Comprobar qué flags de `claude` se confirmaron en la imagen (`--tools`, `--no-session-persistence`).
-3. Añadir `TURNOS_DIARIOS` (opcional, 100 por defecto) a `despliegue/.env.example` sin valor, si el código la lee.
-4. Tareas 8 y 9: web hacia el agente (`cliente-agente.ts`, `manejador-agente.ts`, borrar `provisional.ts`, `COPY` de `turno/protocolo.ts` en `despliegue/web/Dockerfile` y su watch path en Railway) y PWA (mensaje `aviso`, códigos nuevos).
-5. Tarea 12, documentación: `arquitectura.md`, la precisión del token en `decisions.md` y `costes.md`.
-6. `/revisar-seguridad` contra `feature/fase-2`.
-7. **La persona:** ejecutar `prueba-permisos-boveda.sh` con `PRUEBA_CON_CREDENCIAL=1` (gasta dos llamadas de la suscripción).
-8. Fusionar en `feature/fase-2`, que despliega el servicio `web`. El servicio `trantor` (agente) despliega `master`: decidir cómo probar el agente nuevo en Railway antes de F2.7 (por ejemplo, apuntar `trantor` a `feature/fase-2` como se hizo con `web`, y anotarlo en `arquitectura.md`). Medir RAM y la conexión larga por `railway.internal`.
-9. F2.7 en el móvil: «guarda en el inbox: …» y oír la confirmación.
+1. **La persona:** ejecutar las pruebas con credencial (gastan unas tres llamadas de la suscripción). Desde `despliegue/`, en Git Bash, pegando el token cuando lo pida `read` para que no quede en el historial:
+   ```
+   read -rs CLAUDE_CODE_OAUTH_TOKEN && export CLAUDE_CODE_OAUTH_TOKEN PRUEBA_CON_CREDENCIAL=1
+   sh agente/tests/prueba-permisos-boveda.sh
+   sh agente/tests/prueba-enlace-proc.sh
+   unset CLAUDE_CODE_OAUTH_TOKEN
+   ```
+2. Fusionar en `feature/fase-2` y apuntar el servicio `trantor` a esa rama, como `web`. Si solo se despliega `web`, cada turno respondería «El asistente no está disponible ahora mismo», porque el agente de `master` no tiene `/turno`. Añadir `/servidor/agente/src/turno/protocolo.ts` a los watch paths de `web` y anotarlo en `arquitectura.md`.
+3. En Railway: un turno de texto y otro de voz con «guarda en el inbox: …», logs sin contenido, tiempos, RAM (`costes.md`) y que la conexión de hasta 2 min por `railway.internal` no se corta.
+4. F2.7 en el móvil.
 
 **Pendientes de la persona, sin prisa:** revocar la clave antigua de ElevenLabs con todos los permisos, apagar «Data use» en ElevenLabs y comprobar el tope de 6000 créditos de la clave de transcripción. Decisión abierta: `voice-glow` pese a la CSP (en `decisions.md`).

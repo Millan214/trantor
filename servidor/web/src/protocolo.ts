@@ -16,6 +16,10 @@ export const CODIGOS_DE_ERROR = [
   "sin-creditos",
   "tope-diario",
   "sin-transcriptor",
+  "agente-ocupado",
+  "agente-no-disponible",
+  "agente-fallido",
+  "tope-de-turnos",
 ] as const;
 
 export type Formato = (typeof FORMATOS)[number];
@@ -40,7 +44,24 @@ export const MENSAJES_DE_ERROR: Readonly<Record<CodigoDeErrorDeTurno, string>> =
   "sin-creditos": "Se han acabado los créditos para entender la voz. Escríbelo, por favor.",
   "tope-diario": "Hoy ya he transcrito todos los minutos permitidos. Escríbelo, por favor.",
   "sin-transcriptor": "La transcripción de voz no está activada. Escríbelo, por favor.",
+  "agente-ocupado": "Estoy con otra petición. Prueba en un momento.",
+  "agente-no-disponible": "El asistente no está disponible ahora mismo.",
+  "agente-fallido": "El asistente no ha podido terminar la petición.",
+  "tope-de-turnos": "Hoy ya he atendido todas las peticiones permitidas.",
 };
+
+export const AVISOS_DE_BOVEDA_CONOCIDOS = ["sin-sincronizar", "conflicto", "sin-guardar", "rechazado"] as const;
+
+export type AvisoDeBoveda = (typeof AVISOS_DE_BOVEDA_CONOCIDOS)[number];
+
+export const AVISOS_DE_BOVEDA: Readonly<Record<AvisoDeBoveda, string>> = {
+  "sin-sincronizar": "No he podido traer lo de casa.",
+  conflicto: "Lo de casa choca con lo de aquí: sigo con la copia anterior.",
+  "sin-guardar": "No he podido guardar los cambios en la bóveda.",
+  rechazado: "He apartado algún cambio que no me está permitido guardar.",
+};
+
+export const MAXIMO_ARCHIVOS_GUARDADOS = 10;
 
 export const LIMITES = {
   trama: 64 * 1024,
@@ -90,6 +111,7 @@ export type MensajeServidor =
   | { tipo: "estado"; id: string; estado: Estado }
   | { tipo: "transcripcion"; id: string; texto: string }
   | { tipo: "respuesta"; id: string; texto: string }
+  | { tipo: "boveda"; id: string; archivos: string[]; aviso: AvisoDeBoveda | null }
   | { tipo: "voz"; id: string; formato: typeof FORMATO_DE_VOZ }
   | { tipo: "voz-fin"; id: string; bytes: number }
   | { tipo: "voz-no"; id: string; motivo: MotivoSinVoz }

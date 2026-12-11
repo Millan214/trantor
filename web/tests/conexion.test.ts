@@ -120,6 +120,36 @@ describe("analizarMensajeServidor", () => {
     }
   });
 
+  it("acepta lo guardado en la bóveda y su aviso", () => {
+    const guardado = { tipo: "boveda", id: TURNO, archivos: ["00 Inbox/ñame.md"], aviso: null };
+    expect(analizarMensajeServidor(JSON.stringify(guardado))).toEqual(guardado);
+    const conAviso = { tipo: "boveda", id: TURNO, archivos: [], aviso: "conflicto" };
+    expect(analizarMensajeServidor(JSON.stringify(conAviso))).toEqual(conAviso);
+  });
+
+  it("descarta la bóveda que no cumple el protocolo", () => {
+    for (const malo of [
+      { tipo: "boveda", id: null, archivos: [], aviso: null },
+      { tipo: "boveda", id: TURNO, archivos: "00 Inbox/a.md", aviso: null },
+      { tipo: "boveda", id: TURNO, archivos: [3], aviso: null },
+      { tipo: "boveda", id: TURNO, archivos: ["a".repeat(121)], aviso: null },
+      { tipo: "boveda", id: TURNO, archivos: Array.from({ length: 11 }, (_, indice) => `${indice}.md`), aviso: null },
+      { tipo: "boveda", id: TURNO, archivos: [], aviso: "inventado" },
+      { tipo: "boveda", id: TURNO, archivos: [] },
+    ]) {
+      expect(analizarMensajeServidor(JSON.stringify(malo))).toBeNull();
+    }
+  });
+
+  it("acepta los errores del agente con su mensaje propio", () => {
+    expect(analizarMensajeServidor(JSON.stringify({ tipo: "error", id: TURNO, codigo: "agente-ocupado", mensaje: "x" }))).toEqual({
+      tipo: "error",
+      id: TURNO,
+      codigo: "agente-ocupado",
+      mensaje: "Estoy con otra petición. Prueba en un momento.",
+    });
+  });
+
   it("descarta lo que no cumple el protocolo", () => {
     for (const malo of [
       "no es json",

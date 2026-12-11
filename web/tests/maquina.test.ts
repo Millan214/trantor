@@ -13,7 +13,7 @@ const ESCUCHANDO: EventoDeVoz[] = [{ tipo: "pulsar" }, { tipo: "microfono-listo"
 
 describe("máquina de estados de la voz", () => {
   it("empieza en reposo y sin respuesta", () => {
-    expect(ESTADO_INICIAL).toEqual({ fase: "reposo", turno: null, respuesta: null, error: null, transcripcion: null, escribir: false, voz: "callada", fuenteDeVoz: null, turnoDeVoz: null, avisoDeVoz: null });
+    expect(ESTADO_INICIAL).toEqual({ fase: "reposo", turno: null, respuesta: null, error: null, transcripcion: null, escribir: false, voz: "callada", fuenteDeVoz: null, turnoDeVoz: null, avisoDeVoz: null, boveda: null });
   });
 
   it("recorre el camino feliz: pedir permiso, escuchar, enviar, pensar y responder", () => {
@@ -32,7 +32,34 @@ describe("máquina de estados de la voz", () => {
       fuenteDeVoz: null,
       turnoDeVoz: TURNO,
       avisoDeVoz: null,
+      boveda: null,
     });
+  });
+
+  it("lo guardado en la bóveda llega antes de la respuesta y se queda con ella", () => {
+    const pensando: EventoDeVoz[] = [...ESCUCHANDO, { tipo: "pulsar" }, { tipo: "pensando", turno: TURNO }];
+    const guardado: EventoDeVoz = { tipo: "boveda", turno: TURNO, archivos: ["00 Inbox/idea.md"], aviso: null };
+    expect(recorrer(...pensando, guardado, { tipo: "respuesta", turno: TURNO, texto: "Hecho" }).boveda).toEqual({ archivos: ["00 Inbox/idea.md"], aviso: null });
+    const conAviso: EventoDeVoz = { tipo: "boveda", turno: TURNO, archivos: [], aviso: "sin-sincronizar" };
+    expect(recorrer(...pensando, conAviso).boveda).toEqual({ archivos: [], aviso: "No he podido traer lo de casa." });
+  });
+
+  it("ignora la bóveda de otro turno o sin turno en marcha", () => {
+    const guardado: EventoDeVoz = { tipo: "boveda", turno: OTRO, archivos: ["00 Inbox/idea.md"], aviso: null };
+    expect(recorrer(...ESCUCHANDO, { tipo: "pulsar" }, { tipo: "pensando", turno: TURNO }, guardado).boveda).toBeNull();
+    expect(recorrer({ ...guardado, turno: TURNO }).boveda).toBeNull();
+  });
+
+  it("un turno nuevo borra lo guardado en el anterior", () => {
+    const anterior = recorrer(
+      ...ESCUCHANDO,
+      { tipo: "pulsar" },
+      { tipo: "pensando", turno: TURNO },
+      { tipo: "boveda", turno: TURNO, archivos: ["00 Inbox/idea.md"], aviso: null },
+      { tipo: "respuesta", turno: TURNO, texto: "Hecho" },
+    );
+    expect(transicion(anterior, { tipo: "pulsar" }).boveda).toBeNull();
+    expect(transicion(anterior, { tipo: "texto-enviado", turno: OTRO }).boveda).toBeNull();
   });
 
   it("pasa a enviando cuando la grabación termina sola", () => {
@@ -73,6 +100,7 @@ describe("máquina de estados de la voz", () => {
       fuenteDeVoz: null,
       turnoDeVoz: null,
       avisoDeVoz: null,
+      boveda: null,
     });
     expect(recorrer(...ESCUCHANDO, { tipo: "pulsar" }, { tipo: "error-de-turno", turno: null, codigo: "interno", mensaje: "Mal" }).error).toBe("Mal");
   });

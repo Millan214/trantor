@@ -193,6 +193,25 @@ describe("BotonHablar", () => {
     expect(screen.getByRole("region", { name: "Última respuesta" }).textContent).toContain("Anotado");
   });
 
+  it("enseña bajo la respuesta, como texto plano, lo guardado en la bóveda y su aviso", async () => {
+    const { voz } = await empezar();
+    await terminarConTranscripcion(voz, "Guarda una idea");
+    act(() => voz.servidor().alMensaje({ tipo: "estado", id: TURNO, estado: "pensando" }));
+    act(() => voz.servidor().alMensaje({ tipo: "boveda", id: TURNO, archivos: ["00 Inbox/<b>idea</b>.md", "00 Inbox/otra.md"], aviso: "rechazado" }));
+    act(() => voz.servidor().alMensaje({ tipo: "respuesta", id: TURNO, texto: "Anotado" }));
+    const respuesta = screen.getByRole("region", { name: "Última respuesta" });
+    expect(respuesta.textContent).toContain("Guardado en 00 Inbox/<b>idea</b>.md, 00 Inbox/otra.md");
+    expect(respuesta.textContent).toContain("He apartado algún cambio que no me está permitido guardar.");
+    expect(respuesta.querySelector("b")).toBeNull();
+  });
+
+  it("sin nada guardado no enseña la línea de la bóveda", async () => {
+    const { voz } = await empezar();
+    await terminarConTranscripcion(voz, "Hola");
+    act(() => voz.servidor().alMensaje({ tipo: "respuesta", id: TURNO, texto: "Hola" }));
+    expect(screen.getByRole("region", { name: "Última respuesta" }).textContent).not.toContain("Guardado en");
+  });
+
   it("el cuadro de texto está cerrado al empezar y el botón Escribir lo abre y lo cierra", () => {
     montar();
     expect(screen.queryByRole("textbox")).toBeNull();

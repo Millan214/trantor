@@ -11,7 +11,6 @@ import { instalarAcceso } from "./acceso/rutas.js";
 import { cabecerasDeSeguridad } from "./cabeceras.js";
 import type { Catalogo } from "./catalogo.js";
 import { RegistroDeConexiones } from "./conversacion/conexiones.js";
-import { manejadorProvisional } from "./conversacion/provisional.js";
 import { LIMITES_POR_DEFECTO, registrarConversacion } from "./conversacion/socket.js";
 import type { LimitesDeConversacion, Sintesis, Transcripcion } from "./conversacion/socket.js";
 import type { ManejadorDeTurno } from "./conversacion/turno.js";
@@ -30,7 +29,7 @@ export interface OpcionesDeAplicacion {
   registro: Registro;
   catalogo: Catalogo;
   ahora?: () => number;
-  manejadorDeTurno?: ManejadorDeTurno;
+  manejadorDeTurno: ManejadorDeTurno;
   transcripcion?: Transcripcion | null;
   sintesis?: Sintesis | null;
   registroDeVoz?: RegistroDeVoz;
@@ -104,7 +103,7 @@ export async function crearAplicacion(opciones: OpcionesDeAplicacion): Promise<A
     guardia,
     catalogo: opciones.catalogo,
     conexiones,
-    manejador: opciones.manejadorDeTurno ?? manejadorProvisional,
+    manejador: opciones.manejadorDeTurno,
     transcripcion: opciones.transcripcion ?? null,
     sintesis: opciones.sintesis ?? null,
     registroDeVoz: opciones.registroDeVoz ?? (() => undefined),
