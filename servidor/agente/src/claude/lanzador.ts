@@ -102,7 +102,7 @@ export function lanzarClaude(opciones: OpcionesDelLanzador): Promise<ResultadoDe
       if (hijo.pid === undefined) cerrar({ tipo: "no-lanzado" });
     });
     hijo.on("close", (codigo) => {
-      if (motivo !== null) senalarGrupo(hijo.pid, "SIGKILL");
+      senalarGrupo(hijo.pid, "SIGKILL");
       if (motivo !== null) cerrar({ tipo: motivo });
       else cerrar({ tipo: "terminado", codigo, salida: Buffer.concat(trozos).toString("utf8"), bytesError });
     });

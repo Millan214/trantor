@@ -14,6 +14,7 @@ env | sort > "$REGISTRO/entorno"
 cat > "$REGISTRO/entrada"
 case "$MODO" in
   ok) printf '{"type":"result","subtype":"success","is_error":false,"result":"hecho","num_turns":2,"total_cost_usd":0.01}' ;;
+  huerfano) sleep 30 </dev/null >/dev/null 2>&1 & echo $! > "$REGISTRO/nieto"; printf '{"type":"result","subtype":"success","is_error":false,"result":"hecho"}' ;;
   lento) sleep 30 & echo $! > "$REGISTRO/nieto"; wait ;;
   terco) trap '' TERM; sleep 30 & echo $! > "$REGISTRO/nieto"; while :; do wait; done ;;
   grande) head -c 300000 /dev/zero | tr '\\0' x ;;
@@ -137,6 +138,14 @@ test("la cancelación mata al grupo", async () => {
   const pid = await nieto(registro);
   controlador.abort();
   assert.deepEqual(await resultado, { tipo: "cancelado" });
+  assert.equal(await esperar(async () => !vivo(pid)), true);
+});
+
+test("al terminar bien, no deja vivo ningún proceso de su grupo", async () => {
+  const { registro, opciones } = await preparar("huerfano");
+  const resultado = await lanzarClaude(opciones);
+  assert.equal(resultado.tipo, "terminado");
+  const pid = await nieto(registro);
   assert.equal(await esperar(async () => !vivo(pid)), true);
 });
 
